@@ -362,6 +362,8 @@ static NSString *const DKKeyChatPlayEntryMode           = @"DYKillerChatPlayEntr
 static NSString *const DKKeyChatRemovePlusPhotos        = @"DYKillerChatRemovePlusPhotos";
 static NSString *const DKKeyChatInputGlass              = @"DYKillerChatInputGlass";
 static NSString *const DKKeyChatInputGlassClear         = @"DYKillerChatInputGlassClear";
+// 聊天消息液态气泡：内容背景组件的底色改用液态玻璃（独立开关，不依赖输入区玻璃）。
+static NSString *const DKKeyChatBubbleGlass             = @"DYKillerChatBubbleGlass";
 static NSString *const DKKeyChatRemoveBack              = @"DYKillerChatRemoveBack";
 static NSString *const DKKeyChatRemoveUnread            = @"DYKillerChatRemoveUnread";
 static NSString *const DKKeyChatRemoveOnline            = @"DYKillerChatRemoveOnline";

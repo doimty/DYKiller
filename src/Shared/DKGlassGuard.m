@@ -23,6 +23,7 @@ static NSSet<NSString *> *DKGlassGatedKeySet(void) {
                DKKeyTipsGlassClear,
                DKKeyChatInputGlass,
                DKKeyChatInputGlassClear,
+               DKKeyChatBubbleGlass,
                DKKeyChatTopCustomPage,
                DKKeyChatTopBlur,
                DKKeyChatTopCenter,
