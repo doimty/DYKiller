@@ -17,6 +17,7 @@
 #import "DKGlassGuard.h"
 #import "DKKeys.h"
 #import "DKSettings.h"
+#import "DKUtils.h"
 #import <UIKit/UIKit.h>
 
 static NSHashTable *gDKChatBubbleViews;
