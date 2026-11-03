@@ -1119,6 +1119,11 @@
 @property (nonatomic, strong) UIButton *audioBtn;
 @property (nonatomic, strong) UIButton *videoBtn;
 @end
+// 消息气泡渐变视图：外层容器，内层 gradientView 画气泡颜色（自定义图片气泡时 userBubbleView 显示图片）。
+@interface AWEIMMessageBubbleGradientView : UIView
+@property (nonatomic, strong) UIView *gradientView;
+@property (nonatomic, strong) UIImageView *userBubbleView;
+@end
 
 #pragma mark - 个人主页功能组用到的类
 

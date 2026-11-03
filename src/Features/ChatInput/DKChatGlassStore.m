@@ -58,6 +58,14 @@ static char kDKChatGlassStoreKey;
 @implementation DKChatGlassMask
 @end
 
+// 本模块藏起的视图（气泡渐变的上色子视图），记下藏起前的 hidden 值以便还原。
+@interface DKChatGlassHiddenBacking : NSObject
+@property (nonatomic, weak) UIView *view;
+@property (nonatomic) BOOL wasHidden;
+@end
+@implementation DKChatGlassHiddenBacking
+@end
+
 // 四角各自半径的圆角矩形。
 static UIBezierPath *DKChatRoundedPath(CGRect rect, CGFloat topLeft, CGFloat topRight,
                                        CGFloat bottomRight, CGFloat bottomLeft) {
@@ -93,6 +101,7 @@ static BOOL DKChatRectIsFinite(CGRect rect) {
     NSMutableArray<DKChatGlassShadowBacking *> *_shadowBackings;
     NSMutableArray<DKChatGlassSlot *> *_slots;
     NSMutableArray<DKChatGlassMask *> *_masks;
+    NSMutableArray<DKChatGlassHiddenBacking *> *_hiddenBackings;
     NSMutableSet *_wanted;
     BOOL _clear;
     UIUserInterfaceStyle _style;
@@ -123,6 +132,7 @@ static BOOL DKChatRectIsFinite(CGRect rect) {
         _shadowBackings = [NSMutableArray array];
         _slots = [NSMutableArray array];
         _masks = [NSMutableArray array];
+        _hiddenBackings = [NSMutableArray array];
         _wanted = [NSMutableSet set];
     }
     return self;
@@ -159,6 +169,11 @@ static BOOL DKChatRectIsFinite(CGRect rect) {
         if ([_wanted containsObject:mask]) continue;
         if (mask.view.layer.mask == mask.layer) mask.view.layer.mask = nil;
         [_masks removeObject:mask];
+    }
+    for (DKChatGlassHiddenBacking *backing in _hiddenBackings.copy) {
+        if ([_wanted containsObject:backing]) continue;
+        if (backing.view) backing.view.hidden = backing.wasHidden;
+        [_hiddenBackings removeObject:backing];
     }
     for (DKChatGlassBacking *backing in _backings.copy) {
         if ([_wanted containsObject:backing]) continue;
@@ -203,6 +218,20 @@ static BOOL DKChatRectIsFinite(CGRect rect) {
     if (layer.shadowOpacity > 0.0f) backing.opacity = layer.shadowOpacity;
     [_wanted addObject:backing];
     if (layer.shadowOpacity != 0.0f) layer.shadowOpacity = 0.0f;
+}
+
+- (void)hideView:(UIView *)view {
+    if (!view) return;
+    DKChatGlassHiddenBacking *backing = nil;
+    for (DKChatGlassHiddenBacking *item in _hiddenBackings) if (item.view == view) { backing = item; break; }
+    if (!backing) {
+        backing = [DKChatGlassHiddenBacking new];
+        backing.view = view;
+        backing.wasHidden = view.hidden;
+        [_hiddenBackings addObject:backing];
+    }
+    [_wanted addObject:backing];
+    view.hidden = YES;
 }
 
 - (DKChatGlassBacking *)backingOfView:(UIView *)view {

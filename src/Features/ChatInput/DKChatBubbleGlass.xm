@@ -19,6 +19,7 @@
 #import "DKKeys.h"
 #import "DKSettings.h"
 #import "DKUtils.h"
+#import "DouyinHeaders.h"
 #import <UIKit/UIKit.h>
 
 static NSHashTable *gDKChatBubbleViews;
@@ -26,14 +27,70 @@ static NSHashTable *gDKChatBubbleViews;
 // 诊断状态：只记录、不改变同步逻辑；导出时随诊断包一起发出来。
 static BOOL gDKChatBubbleDiagClassFound;
 static NSUInteger gDKChatBubbleDiagFireCount;
+static BOOL gDKChatBubbleDiagGradientClassFound;
+static NSUInteger gDKChatBubbleDiagGradientFireCount;
 static NSString *gDKChatBubbleDiagLastReason;
 static NSString *gDKChatBubbleDiagLastViewClass;
+
+// 从 hooked 视图出发找渐变气泡视图：自身就是，或限定深度内有子视图是。
+static UIView *DKChatBubbleFindGradient(UIView *view, NSInteger depth) {
+    Class gradientClass = NSClassFromString(@"AWEIMMessageBubbleGradientView");
+    if (!gradientClass || !view || depth <= 0) return nil;
+    if ([view isKindOfClass:gradientClass]) return view;
+    for (UIView *sub in view.subviews) {
+        UIView *found = DKChatBubbleFindGradient(sub, depth - 1);
+        if (found) return found;
+    }
+    return nil;
+}
 
 static void DKChatBubbleSync(UIView *view) {
     if (@available(iOS 26.0, *)) {
         if (view) gDKChatBubbleDiagLastViewClass = NSStringFromClass(view.class);
         if (!view) { gDKChatBubbleDiagLastReason = @"nil-view"; return; }
         if (CGRectIsEmpty(view.bounds)) { gDKChatBubbleDiagLastReason = @"empty-bounds"; return; }
+        // 渐变气泡分支：气泡颜色由渐变子视图画，渐变视图自身底色透明，走底色分支会直接跳过。
+        // 玻璃放进渐变视图的父容器第 0 层，并藏起上色子视图（恢复值记在仓库里，关功能或复用时还原），
+        // 这样玻璃才能露出来；仓库以渐变视图为宿主，presenter hook 与渐变视图 hook 共用同一槽位，不会重复放。
+        UIView *gradientView = DKChatBubbleFindGradient(view, 4);
+        if (gradientView) {
+            if (!DKPrefBool(DKKeyChatBubbleGlass)) {
+                [DKChatGlassStore removeStoreForOwner:gradientView];
+                gDKChatBubbleDiagLastReason = @"pref-off";
+                return;
+            }
+            AWEIMMessageBubbleGradientView *bubble = (AWEIMMessageBubbleGradientView *)gradientView;
+            UIImageView *userBubble = nil;
+            if ([bubble respondsToSelector:@selector(userBubbleView)]) userBubble = bubble.userBubbleView;
+            if ([userBubble isKindOfClass:UIImageView.class] && !userBubble.hidden && userBubble.image) {
+                [DKChatGlassStore removeStoreForOwner:gradientView];
+                gDKChatBubbleDiagLastReason = @"image-view";
+                return;
+            }
+            UIView *container = gradientView.superview;
+            if (!container) { gDKChatBubbleDiagLastReason = @"no-container"; return; }
+            DKChatGlassStore *store = [DKChatGlassStore storeForOwner:gradientView create:YES];
+            if (!store || store.syncing) { gDKChatBubbleDiagLastReason = @"no-store-or-syncing"; return; }
+            [store beginWithClear:NO style:view.traitCollection.userInterfaceStyle];
+            [store clearBackingOfView:view];
+            [store clearShadowOfView:view];
+            UIView *painting = nil;
+            if ([bubble respondsToSelector:@selector(gradientView)]) painting = bubble.gradientView;
+            if (painting) [store hideView:painting];
+            CGFloat radius = gradientView.layer.cornerRadius > 0.0 ? gradientView.layer.cornerRadius
+                             : (view.layer.cornerRadius > 0.0 ? view.layer.cornerRadius : 18.0);
+            UIVisualEffectView *glass = [store placeGlassFor:gradientView in:container frame:gradientView.frame
+                                                       shape:DKChatGlassShapeRounded radius:radius
+                                                 interactive:NO tint:nil];
+            if (glass) {
+                glass.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+                gDKChatBubbleDiagLastReason = @"gradient-ok";
+            } else {
+                gDKChatBubbleDiagLastReason = @"glass-nil";
+            }
+            [store end];
+            return;
+        }
         if (!DKPrefBool(DKKeyChatBubbleGlass)) {
             [DKChatGlassStore removeStoreForOwner:view];
             gDKChatBubbleDiagLastReason = @"pref-off";
@@ -92,6 +149,9 @@ static NSString *DKChatBubbleDiagReport(void) {
      DKPrefBool(DKKeyChatInputGlass) ? @"开" : @"关"];
     [report appendFormat:@"气泡 presenter 类存在：%@\n", gDKChatBubbleDiagClassFound ? @"是" : @"否"];
     [report appendFormat:@"updateView 触发次数：%lu\n", (unsigned long)gDKChatBubbleDiagFireCount];
+    [report appendFormat:@"渐变视图类存在：%@；渐变视图触发次数：%lu\n",
+     gDKChatBubbleDiagGradientClassFound ? @"是" : @"否",
+     (unsigned long)gDKChatBubbleDiagGradientFireCount];
     [report appendFormat:@"已跟踪气泡视图：%lu 个\n", (unsigned long)gDKChatBubbleViews.allObjects.count];
     [report appendFormat:@"上次同步结果：%@\n", gDKChatBubbleDiagLastReason ?: @"（尚未同步）"];
     [report appendFormat:@"上次同步视图类型：%@\n", gDKChatBubbleDiagLastViewClass ?: @"（无）"];
@@ -119,6 +179,23 @@ static NSString *DKChatBubbleDiagReport(void) {
 %end
 %end
 
+// 渐变气泡直挂：presenter hook 不覆盖的表格消息也由此覆盖；与 presenter hook 共用同一仓库槽位，重复触发不重复放。
+%group DKChatBubbleGradientHooks
+%hook DKChatBubbleGradientView
+- (void)setFrame:(CGRect)frame {
+    %orig;
+    gDKChatBubbleDiagGradientFireCount++;
+    DKChatBubbleSync(self);
+}
+- (void)didMoveToSuperview {
+    %orig;
+    if (!self.superview) return;
+    gDKChatBubbleDiagGradientFireCount++;
+    DKChatBubbleSync(self);
+}
+%end
+%end
+
 %ctor {
     gDKChatBubbleViews = [NSHashTable weakObjectsHashTable];
     DKSettingsRegister(DKKeyChatBubbleGlass, ^AWESettingItemModel *{
@@ -136,8 +213,11 @@ static NSString *DKChatBubbleDiagReport(void) {
         return DKSettingsWithoutBackup(item);
     });
     gDKChatBubbleDiagClassFound = (NSClassFromString(@"AWEIMChatCellContentBackgroundPresenter") != nil);
+    gDKChatBubbleDiagGradientClassFound = (NSClassFromString(@"AWEIMMessageBubbleGradientView") != nil);
     if (DKGlassOSAvailable()) {
         %init(DKChatBubbleHooks,
             DKChatBubbleBackgroundPresenter = NSClassFromString(@"AWEIMChatCellContentBackgroundPresenter"));
+        %init(DKChatBubbleGradientHooks,
+            DKChatBubbleGradientView = NSClassFromString(@"AWEIMMessageBubbleGradientView"));
     }
 }
