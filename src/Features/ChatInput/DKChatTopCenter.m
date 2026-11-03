@@ -14,7 +14,6 @@ static const CGFloat kDKChatTopLineSpacing = 2.0;
 static const CGFloat kDKChatTopCenterPadding = 12.0;  // 名称胶囊左右留白
 static const CGFloat kDKChatTopSidePadding = 8.0;     // 两侧胶囊左右留白
 static const CGFloat kDKChatTopSideInset = 2.0;       // 两侧胶囊内容的最小上下留白
-static const CGFloat kDKChatTopCardRadius = 18.0;     // 多行名称胶囊的圆角
 static const CGFloat kDKChatTopMinimumScale = 0.1;
 
 static BOOL DKChatTopPieceExists(const DKChatTopPiece *piece) {
@@ -84,7 +83,7 @@ DKChatTopCenterFrames DKChatTopCenterFramesMake(DKChatTopCenterSpec spec) {
                                    : CGRectGetMaxY(frames.avatar) - kDKChatTopCapsuleOverlap;
     frames.capsule = CGRectMake(CGRectGetMidX(row) - width * 0.5, capsuleY,
                                 width, height);
-    frames.capsuleRadius = centerCount ? MIN(kDKChatTopCardRadius, height * 0.5) : height * 0.5;
+    frames.capsuleRadius = height * 0.5;
     CGFloat y = CGRectGetMinY(frames.capsule) + padding;
     frames.nameCenter = CGPointMake(CGRectGetMidX(frames.capsule), y + spec.name.height * 0.5);
     y += spec.name.height + kDKChatTopLineSpacing;
