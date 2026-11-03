@@ -6,6 +6,7 @@ name: build DYKiller packages
 # Retrigger only: run 41699341020 was cancelled before it started (same pattern, fifth in a row); this comment change re-triggers the build. No behavior change.
 # Retrigger only: run 41702071540 was cancelled before it started (same pattern, sixth in a row); this comment change re-triggers the build. No behavior change.
 # Retrigger only: run 41717795925 was cancelled before it started (no macos-26 runner assigned, zero steps); this comment change re-triggers the build. No behavior change.
+# Retrigger only: run 41726004544 was cancelled before it started (queued ~15 min, no macos-26 runner assigned, zero steps); this comment change re-triggers the build. No behavior change.
 
 on:
   push:
