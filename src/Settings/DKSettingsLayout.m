@@ -285,6 +285,15 @@ static NSArray<DKSettingsSection *> *DKBuildMain(void) {
                     DKRow(DKKeyTabTitleProfile, @"ic_text_outlined_20"),
                 ]),
             ]),
+            DKPage(@"更换底栏图标", @"ic_pensketch_outlined_20", @[
+                DKSectionWithFooter(@"底栏图标", @"给每个底栏按钮选一张图片，图标换成你选的图片；清除后恢复抖音默认。", @[
+                    DKRow(DKKeyTabIconHome, @"ic_pensketch_outlined_20"),
+                    DKRow(DKKeyTabIconFriends, @"ic_pensketch_outlined_20"),
+                    DKRow(DKKeyTabIconMall, @"ic_pensketch_outlined_20"),
+                    DKRow(DKKeyTabIconNotification, @"ic_pensketch_outlined_20"),
+                    DKRow(DKKeyTabIconProfile, @"ic_pensketch_outlined_20"),
+                ]),
+            ]),
         ]),
         DKSection(@"视频播放", @[
             DKNotedPage(@"弹幕改色", @"ic_comment_outlined_20", nil,
@@ -718,6 +727,12 @@ static NSArray<DKSettingsBlocker *> *DKTitleBlockers(NSString *removalKey) {
     return list;
 }
 
+// 底栏图标：样式不影响图标显示，只在该项被移除时无处显示。
+static NSArray<DKSettingsBlocker *> *DKIconBlockers(NSString *removalKey) {
+    if (!removalKey) return @[];
+    return @[ DKBlockOn(removalKey, @"该项已在「移除底栏项目」中移除") ];
+}
+
 NSArray<DKSettingsBlocker *> *DKSettingsLayoutBlockers(NSString *key) {
     NSString *master = ([key hasPrefix:DKKeyPlaybackAnchorModePrefix]
         || [DKPlaybackCatalogLegacyKeys(DKPlaybackCatalogAnchors) containsObject:key]) ? DKKeyPlaybackAllAnchorsMode
@@ -751,6 +766,11 @@ NSArray<DKSettingsBlocker *> *DKSettingsLayoutBlockers(NSString *key) {
             DKKeyTabTitleMall: DKTitleBlockers([DKKeyBottomBarHidePrefix stringByAppendingString:@"homepage_mall"]),
             DKKeyTabTitleNotification: DKTitleBlockers([DKKeyBottomBarHidePrefix stringByAppendingString:@"homepage_notification"]),
             DKKeyTabTitleProfile: DKTitleBlockers([DKKeyBottomBarHidePrefix stringByAppendingString:@"homepage_profile"]),
+            DKKeyTabIconHome: DKIconBlockers(nil),
+            DKKeyTabIconFriends: DKIconBlockers([DKKeyBottomBarHidePrefix stringByAppendingString:@"homepage_familiar"]),
+            DKKeyTabIconMall: DKIconBlockers([DKKeyBottomBarHidePrefix stringByAppendingString:@"homepage_mall"]),
+            DKKeyTabIconNotification: DKIconBlockers([DKKeyBottomBarHidePrefix stringByAppendingString:@"homepage_notification"]),
+            DKKeyTabIconProfile: DKIconBlockers([DKKeyBottomBarHidePrefix stringByAppendingString:@"homepage_profile"]),
             DKKeyProfileSettingsEntry: @[ DKBlockOn(DKKeyProfileRemoveServiceArea, @"主页功能区已在「个人主页精简」中移除") ],
             DKKeyChatTopOnlinePosition: @[ DKBlockOn(DKKeyChatRemoveOnline, @"在线状态已在「消息页精简」中移除") ],
             DKKeyChatGroupZoneNoAutoExpand: @[ DKBlockOn(DKKeyChatRemoveMenu, @"群功能栏已在「移除菜单按钮」中移除") ],

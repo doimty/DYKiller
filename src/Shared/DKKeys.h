@@ -107,6 +107,13 @@ static NSString *const DKKeyTabTitleFriends      = @"DYKillerTabBarTitle.homepag
 static NSString *const DKKeyTabTitleMall         = @"DYKillerTabBarTitle.homepage_mall";
 static NSString *const DKKeyTabTitleNotification = @"DYKillerTabBarTitle.homepage_notification";
 static NSString *const DKKeyTabTitleProfile      = @"DYKillerTabBarTitle.homepage_profile";
+// 底栏图标：每项一个图片键，图片本体存文件（见 DKTabBarCustomIcons.xm），这个键只作设置项 identifier，
+// NSUserDefaults 里不写值；有图片即生效，无图片即抖音默认。
+static NSString *const DKKeyTabIconHome         = @"DYKillerTabIcon.homepage_home";
+static NSString *const DKKeyTabIconFriends      = @"DYKillerTabIcon.homepage_familiar";
+static NSString *const DKKeyTabIconMall         = @"DYKillerTabIcon.homepage_mall";
+static NSString *const DKKeyTabIconNotification = @"DYKillerTabIcon.homepage_notification";
+static NSString *const DKKeyTabIconProfile      = @"DYKillerTabIcon.homepage_profile";
 
 #pragma mark - 功能组：互动按钮
 

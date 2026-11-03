@@ -24,6 +24,7 @@
 #import "DKTabBarCollapse.h"
 #import "DKTabBarPageImmersion.h"
 #import "DKTabBarIcons.h"
+#import "DKTabBarCustomIcons.h"
 #import "DKTabBarRemoval.h"
 #import "DouyinHeaders.h"
 #import "DKAdjustRange.h"
@@ -554,12 +555,21 @@ static UIImage *DKGlassIconCaptionImage(UIImage *icon, NSString *title, UIColor 
 // 按底栏样式出一张 item 图，颜色烤进图里（悬浮 provider 不采纳 tint）。表外 tabID 回落标题图。
 static UIImage *DKGlassCircleImage(NSString *tabID) {
     CGFloat side = DKTabBarCurrentStyle() == DKTabBarStyleIconText ? kDKItemIconTextSide : kDKItemIconSide;
+    UIImage *custom = DKTabBarCustomIconScaled(tabID, side);
+    if (custom) return custom;
     return [DKTabBarIconTemplate(tabID, YES, side)
         imageWithTintColor:DKGlassInkColor(YES) renderingMode:UIImageRenderingModeAlwaysOriginal];
 }
 
 static UIImage *DKGlassItemImage(NSString *tabID, NSString *title, BOOL selected, UIColor *color) {
     DKTabBarStyle style = DKTabBarCurrentStyle();
+    // 自定义图片优先于一切：有图就用图，不分选中态、不烤色；图标+文字样式下仍配文字。
+    // 默认样式下有图也显示图（不再回落标题图），这正是「按钮换成图片」。
+    CGFloat customSide = style == DKTabBarStyleIcon ? kDKItemIconSide : kDKItemIconTextSide;
+    UIImage *custom = DKTabBarCustomIconScaled(tabID, customSide);
+    if (custom) {
+        return style == DKTabBarStyleIconText ? DKGlassIconCaptionImage(custom, title, color) : custom;
+    }
     if (style != DKTabBarStyleDefault && DKTabBarHasIcon(tabID)) {
         CGFloat side = style == DKTabBarStyleIcon ? kDKItemIconSide : kDKItemIconTextSide;
         UIImage *icon = [DKTabBarIconTemplate(tabID, selected, side)
@@ -797,7 +807,9 @@ static BOOL DKGlassSyncItems(UITabBarController *controller, NSArray *buttons) {
         [mirrored addObject:button];
         [tabIDs addObject:tabID ?: (id)NSNull.null];
         // tabID 取没取到也进签名：映射表晚于首轮布局就绪时，取到后要补出图标。
-        [signature appendFormat:@"%@:%ld:%@|", title, (long)kind, tabID ?: @"-"];
+        // 自定义图片的有无也进签名：换图、清图都要重建 items 重新出图。
+        [signature appendFormat:@"%@:%ld:%@:%@|", title, (long)kind, tabID ?: @"-",
+            DKTabBarCustomIcon(tabID) ? @"C" : @"-"];
     }
 
     gPlusButton = plus;

@@ -22,6 +22,7 @@
 #import "DKTabBarRemoval.h"
 #import "DKGlassTabBar.h"
 #import "DKPlusIcon.h"
+#import "DKTabBarCustomIcons.h"
 #import "DouyinHeaders.h"
 #import "DKKeys.h"
 #import "DKUtils.h"
@@ -181,12 +182,41 @@ static UIColor *DKInnerTitleColor(UIView *inner) {
     return [label isKindOfClass:UILabel.class] ? label.textColor : nil;
 }
 
+// 默认样式下抖音自己画图标：自定义图片直接换掉 inner 里图标视图的图片，文字不动；
+// 非默认样式走覆盖层，这里只负责把之前换过的图恢复回去。原图第一次被换时备份在图标视图上。
+static char kDKTabIconOriginalKey;
+
+static void DKApplyDefaultStyleIcon(UIView *inner, NSString *tabID) {
+    UIImageView *iconView = nil;
+    for (UIView *subview in inner.subviews) {
+        if ([subview isKindOfClass:UIImageView.class]) { iconView = (UIImageView *)subview; break; }
+    }
+    if (!iconView) return;
+    UIImage *original = objc_getAssociatedObject(iconView, &kDKTabIconOriginalKey);
+    UIImage *custom = nil;
+    if (DKTabBarCurrentStyle() == DKTabBarStyleDefault) {
+        CGFloat side = CGRectGetWidth(iconView.bounds) > 0 ? CGRectGetWidth(iconView.bounds) : 28.0;
+        custom = DKTabBarCustomIconScaled(tabID, side);
+    }
+    if (custom) {
+        if (!original) {
+            objc_setAssociatedObject(iconView, &kDKTabIconOriginalKey, iconView.image,
+                                    OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if (iconView.image != custom) iconView.image = custom;
+    } else if (original) {
+        iconView.image = original;
+        objc_setAssociatedObject(iconView, &kDKTabIconOriginalKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+
 static void DKApplyIconOverlay(UIView *button) {
     UIView *inner = DKAppearanceValue(button, @"innerView");
     if (![inner isKindOfClass:UIView.class]) inner = nil;
     NSString *tabID = DKTabBarButtonTabID(button);
     DKTabBarStyle style = DKTabBarCurrentStyle();
     if (style == DKTabBarStyleDefault || !inner || !DKTabBarHasIcon(tabID)) {
+        if (inner) DKApplyDefaultStyleIcon(inner, tabID);
         DKRemoveOverlay(button, inner);
         return;
     }
@@ -223,7 +253,7 @@ static void DKApplyIconOverlay(UIView *button) {
     CGFloat top = floor((CGRectGetHeight(bounds) - contentHeight) / 2.0);
     DKSetFrame(overlay.iconView, CGRectMake(floor((CGRectGetWidth(bounds) - side) / 2.0), top, side, side));
 
-    UIImage *image = DKTabBarIconTemplate(tabID, selected, side);
+    UIImage *image = DKTabBarCustomIconScaled(tabID, side) ?: DKTabBarIconTemplate(tabID, selected, side);
     if (overlay.iconView.image != image) overlay.iconView.image = image;
     if (![overlay.iconView.tintColor isEqual:color]) overlay.iconView.tintColor = color;
 
