@@ -74,6 +74,11 @@ static void DKChatBubbleSync(UIView *view) {
             [store beginWithClear:NO style:view.traitCollection.userInterfaceStyle];
             [store clearBackingOfView:view];
             [store clearShadowOfView:view];
+            // 渐变视图与容器的底色、阴影也一起清掉：它们若留着，会在玻璃旁边留一圈残影。
+            [store clearBackingOfView:gradientView];
+            [store clearShadowOfView:gradientView];
+            [store clearBackingOfView:container];
+            [store clearShadowOfView:container];
             UIView *painting = nil;
             if ([bubble respondsToSelector:@selector(gradientView)]) painting = bubble.gradientView;
             if (painting) [store hideView:painting];
@@ -194,6 +199,29 @@ static NSString *DKChatBubbleDiagReport(void) {
     if (!gradientSelf.superview) return;
     gDKChatBubbleDiagGradientFireCount++;
     DKChatBubbleSync(gradientSelf);
+}
+// 宿主重配渐变时也会重新同步：发出气泡在发送、换渐变图、开关渐变显隐、更新内容区域时，
+// 只改渐变内容不改 frame、不改父视图，原来的 setFrame/didMoveToSuperview 抓不到，
+// 藏起的上色层就被宿主翻出来盖住玻璃；这些点上重断言一次藏起，幂等，不重复放玻璃。
+- (void)didAddSubview:(UIView *)subview {
+    %orig;
+    gDKChatBubbleDiagGradientFireCount++;
+    DKChatBubbleSync(self);
+}
+- (void)setGradientImage:(id)image {
+    %orig;
+    gDKChatBubbleDiagGradientFireCount++;
+    DKChatBubbleSync(self);
+}
+- (void)setGradientHide:(BOOL)hide checkDiff:(BOOL)diff {
+    %orig;
+    gDKChatBubbleDiagGradientFireCount++;
+    DKChatBubbleSync(self);
+}
+- (void)updateContentRect:(CGRect)rect checkDiff:(BOOL)diff {
+    %orig;
+    gDKChatBubbleDiagGradientFireCount++;
+    DKChatBubbleSync(self);
 }
 %end
 %end
