@@ -66,6 +66,41 @@ static char kDKChatGlassStoreKey;
 @implementation DKChatGlassHiddenBacking
 @end
 
+// 本模块换过色的文字视图，记下换色前的富文本与纯文本（纯文本用于判断视图是否已复用给新消息）。
+@interface DKChatGlassTextBacking : NSObject
+@property (nonatomic, weak) id label;
+@property (nonatomic, strong) NSAttributedString *originalText;
+@property (nonatomic, strong) NSString *originalString;
+@end
+@implementation DKChatGlassTextBacking
+@end
+
+// 正文色取覆盖最长的前景色；只改正文色区间与无前景色区间，@、链接等异色不动。
+// 枚举只收集区间，收集完再写，避免边枚举边改写。
+static NSAttributedString *DKChatRecoloredText(NSAttributedString *original, UIColor *color) {
+    NSMutableAttributedString *recolored = [original mutableCopy];
+    NSRange full = NSMakeRange(0, recolored.length);
+    __block UIColor *bodyColor = nil;
+    __block NSUInteger bodyLength = 0;
+    [original enumerateAttribute:NSForegroundColorAttributeName inRange:full options:0
+                      usingBlock:^(id value, NSRange range, BOOL *stop) {
+        if (value && range.length > bodyLength) { bodyLength = range.length; bodyColor = value; }
+    }];
+    if (!bodyColor) {
+        [recolored addAttribute:NSForegroundColorAttributeName value:color range:full];
+        return recolored;
+    }
+    NSMutableArray<NSValue *> *ranges = [NSMutableArray array];
+    [original enumerateAttribute:NSForegroundColorAttributeName inRange:full options:0
+                      usingBlock:^(id value, NSRange range, BOOL *stop) {
+        if (!value || [value isEqual:bodyColor]) [ranges addObject:[NSValue valueWithRange:range]];
+    }];
+    for (NSValue *wrapped in ranges) {
+        [recolored addAttribute:NSForegroundColorAttributeName value:color range:wrapped.rangeValue];
+    }
+    return recolored;
+}
+
 // 四角各自半径的圆角矩形。
 static UIBezierPath *DKChatRoundedPath(CGRect rect, CGFloat topLeft, CGFloat topRight,
                                        CGFloat bottomRight, CGFloat bottomLeft) {
@@ -102,6 +137,7 @@ static BOOL DKChatRectIsFinite(CGRect rect) {
     NSMutableArray<DKChatGlassSlot *> *_slots;
     NSMutableArray<DKChatGlassMask *> *_masks;
     NSMutableArray<DKChatGlassHiddenBacking *> *_hiddenBackings;
+    NSMutableArray<DKChatGlassTextBacking *> *_textBackings;
     NSMutableSet *_wanted;
     BOOL _clear;
     UIUserInterfaceStyle _style;
@@ -133,6 +169,7 @@ static BOOL DKChatRectIsFinite(CGRect rect) {
         _slots = [NSMutableArray array];
         _masks = [NSMutableArray array];
         _hiddenBackings = [NSMutableArray array];
+        _textBackings = [NSMutableArray array];
         _wanted = [NSMutableSet set];
     }
     return self;
@@ -174,6 +211,19 @@ static BOOL DKChatRectIsFinite(CGRect rect) {
         if ([_wanted containsObject:backing]) continue;
         if (backing.view) backing.view.hidden = backing.wasHidden;
         [_hiddenBackings removeObject:backing];
+    }
+    for (DKChatGlassTextBacking *backing in _textBackings.copy) {
+        if ([_wanted containsObject:backing]) continue;
+        id label = backing.label;
+        if (label && [label respondsToSelector:@selector(attributedText)] &&
+            [label respondsToSelector:@selector(setAttributedText:)]) {
+            NSAttributedString *current = [label attributedText];
+            // 视图复用给了新消息时不写回旧文本，只丢掉记录。
+            if (current && [current.string isEqualToString:backing.originalString]) {
+                [label setAttributedText:backing.originalText];
+            }
+        }
+        [_textBackings removeObject:backing];
     }
     for (DKChatGlassBacking *backing in _backings.copy) {
         if ([_wanted containsObject:backing]) continue;
@@ -232,6 +282,28 @@ static BOOL DKChatRectIsFinite(CGRect rect) {
     }
     [_wanted addObject:backing];
     view.hidden = YES;
+}
+
+- (void)setTextColor:(UIColor *)color forLabel:(id)label {
+    if (!label || !color) return;
+    if (![label respondsToSelector:@selector(attributedText)] ||
+        ![label respondsToSelector:@selector(setAttributedText:)]) return;
+    NSAttributedString *current = [label attributedText];
+    if (!current || current.length == 0) return;
+    DKChatGlassTextBacking *backing = nil;
+    for (DKChatGlassTextBacking *item in _textBackings) if (item.label == label) { backing = item; break; }
+    if (!backing) {
+        backing = [DKChatGlassTextBacking new];
+        backing.label = label;
+        backing.originalText = current;
+        backing.originalString = current.string;
+        [_textBackings addObject:backing];
+    }
+    [_wanted addObject:backing];
+    NSAttributedString *recolored = DKChatRecoloredText(current, color);
+    if (recolored && ![current isEqualToAttributedString:recolored]) {
+        [label setAttributedText:recolored];
+    }
 }
 
 - (DKChatGlassBacking *)backingOfView:(UIView *)view {

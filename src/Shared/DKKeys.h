@@ -371,6 +371,10 @@ static NSString *const DKKeyChatInputGlass              = @"DYKillerChatInputGla
 static NSString *const DKKeyChatInputGlassClear         = @"DYKillerChatInputGlassClear";
 // 聊天消息液态气泡：内容背景组件的底色改用液态玻璃（独立开关，不依赖输入区玻璃）。
 static NSString *const DKKeyChatBubbleGlass             = @"DYKillerChatBubbleGlass";
+// 聊天文字改色：总开关 + 对方 / 自己消息文字颜色（十六进制存值；未选颜色的一侧保持原生）。
+static NSString *const DKKeyChatBubbleTextColorEnabled  = @"DYKillerChatBubbleTextColorEnabled";
+static NSString *const DKKeyChatBubbleTextColorIncoming = @"DYKillerChatBubbleTextColorIncoming";
+static NSString *const DKKeyChatBubbleTextColorOutgoing = @"DYKillerChatBubbleTextColorOutgoing";
 static NSString *const DKKeyChatRemoveBack              = @"DYKillerChatRemoveBack";
 static NSString *const DKKeyChatRemoveUnread            = @"DYKillerChatRemoveUnread";
 static NSString *const DKKeyChatRemoveOnline            = @"DYKillerChatRemoveOnline";

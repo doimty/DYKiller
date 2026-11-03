@@ -14,6 +14,8 @@
 //
 
 #import "DKChatGlassStore.h"
+#import "DKColorHex.h"
+#import "DKColorScheme.h"
 #import "DKDebugInspector.h"
 #import "DKGlassGuard.h"
 #import "DKKeys.h"
@@ -44,6 +46,61 @@ static UIView *DKChatBubbleFindGradient(UIView *view, NSInteger depth) {
     return nil;
 }
 
+// 从根视图出发找指定类：自身就是，或限定深度内有子视图是（类名比对，不依赖头文件声明）。
+static UIView *DKChatBubbleFindViewOfClass(UIView *view, Class cls, NSInteger depth) {
+    if (!cls || !view || depth <= 0) return nil;
+    if ([view isKindOfClass:cls]) return view;
+    for (UIView *sub in view.subviews) {
+        UIView *found = DKChatBubbleFindViewOfClass(sub, cls, depth - 1);
+        if (found) return found;
+    }
+    return nil;
+}
+
+// 消息文字：IESIMTextKitLabel 是 UIView 子类，文字色在 attributedText 的前景色属性里。
+static id DKChatBubbleFindTextLabel(UIView *view, NSInteger depth) {
+    return DKChatBubbleFindViewOfClass(view, NSClassFromString(@"IESIMTextKitLabel"), depth);
+}
+
+// 两侧：1 对方 / 2 自己 / 0 分不清（本轮不换色）。头像在左为对方，在右为自己；
+// 连续消息可能没有头像，退回按气泡中心判断（气泡贴边，中心不过中线即对方）。
+static NSInteger DKChatBubbleSide(UIView *bubbleView) {
+    if (!bubbleView) return 0;
+    Class cellClass = NSClassFromString(@"AWEIMReusableCommonCell");
+    if (!cellClass) return 0;
+    UIView *cell = bubbleView;
+    for (NSInteger i = 0; i < 8 && cell && ![cell isKindOfClass:cellClass]; i++) cell = cell.superview;
+    if (!cell || ![cell isKindOfClass:cellClass]) return 0;
+    CGFloat cellWidth = CGRectGetWidth(cell.bounds);
+    if (cellWidth <= 0) return 0;
+    Class avatarClass = NSClassFromString(@"AWEIMMessageAvatarView");
+    UIView *avatar = avatarClass ? DKChatBubbleFindViewOfClass(cell, avatarClass, 5) : nil;
+    if (avatar) {
+        CGRect inCell = [cell convertRect:avatar.bounds fromView:avatar];
+        return CGRectGetMidX(inCell) < cellWidth * 0.5 ? 1 : 2;
+    }
+    CGRect inCell = [cell convertRect:bubbleView.bounds fromView:bubbleView];
+    if (CGRectIsNull(inCell) || CGRectIsEmpty(inCell)) return 0;
+    return CGRectGetMidX(inCell) < cellWidth * 0.5 ? 1 : 2;
+}
+
+// 存值读色：原始存值为空表示未选色，保持原生。不取颜色方案的默认白，那会把浅色气泡的文字染白。
+static UIColor *DKChatBubbleStoredTextColor(NSString *key) {
+    id raw = [NSUserDefaults.standardUserDefaults objectForKey:key];
+    if (![raw isKindOfClass:NSString.class]) return nil;
+    NSString *rgb = DKColorHexNormalize(raw);
+    return rgb ? DKColorSchemeRGB(rgb) : nil;
+}
+
+// 本轮该侧的文字色：总开关关、分不清两侧、该侧未选色时都返回 nil（不换色）。
+static UIColor *DKChatBubbleTextColorForSide(UIView *bubbleView) {
+    if (!DKPrefBool(DKKeyChatBubbleTextColorEnabled)) return nil;
+    NSInteger side = DKChatBubbleSide(bubbleView);
+    if (side == 0) return nil;
+    return DKChatBubbleStoredTextColor(side == 1 ? DKKeyChatBubbleTextColorIncoming
+                                                 : DKKeyChatBubbleTextColorOutgoing);
+}
+
 static void DKChatBubbleSync(UIView *view) {
     if (@available(iOS 26.0, *)) {
         if (view) gDKChatBubbleDiagLastViewClass = NSStringFromClass(view.class);
@@ -54,78 +111,91 @@ static void DKChatBubbleSync(UIView *view) {
         // 这样玻璃才能露出来；仓库以渐变视图为宿主，presenter hook 与渐变视图 hook 共用同一槽位，不会重复放。
         UIView *gradientView = DKChatBubbleFindGradient(view, 4);
         if (gradientView) {
-            if (!DKPrefBool(DKKeyChatBubbleGlass)) {
+            UIView *container = gradientView.superview;
+            if (!container) { gDKChatBubbleDiagLastReason = @"no-container"; return; }
+            AWEIMMessageBubbleGradientView *bubble = (AWEIMMessageBubbleGradientView *)gradientView;
+            UIImageView *userBubble = nil;
+            if ([bubble respondsToSelector:@selector(userBubbleView)]) userBubble = bubble.userBubbleView;
+            BOOL imageBubble = [userBubble isKindOfClass:UIImageView.class] && !userBubble.hidden && userBubble.image;
+            BOOL glassOn = DKPrefBool(DKKeyChatBubbleGlass);
+            // 文字色与玻璃开关无关，独立生效；同一会话里做，关玻璃时文字色不被连带清掉。
+            id label = DKChatBubbleFindTextLabel(container, 3);
+            UIColor *textColor = label ? DKChatBubbleTextColorForSide(container) : nil;
+            if (!glassOn && !textColor) {
                 [DKChatGlassStore removeStoreForOwner:gradientView];
                 gDKChatBubbleDiagLastReason = @"pref-off";
                 return;
             }
-            AWEIMMessageBubbleGradientView *bubble = (AWEIMMessageBubbleGradientView *)gradientView;
-            UIImageView *userBubble = nil;
-            if ([bubble respondsToSelector:@selector(userBubbleView)]) userBubble = bubble.userBubbleView;
-            if ([userBubble isKindOfClass:UIImageView.class] && !userBubble.hidden && userBubble.image) {
+            if (imageBubble && !textColor) {
                 [DKChatGlassStore removeStoreForOwner:gradientView];
                 gDKChatBubbleDiagLastReason = @"image-view";
                 return;
             }
-            UIView *container = gradientView.superview;
-            if (!container) { gDKChatBubbleDiagLastReason = @"no-container"; return; }
             DKChatGlassStore *store = [DKChatGlassStore storeForOwner:gradientView create:YES];
             if (!store || store.syncing) { gDKChatBubbleDiagLastReason = @"no-store-or-syncing"; return; }
             [store beginWithClear:NO style:view.traitCollection.userInterfaceStyle];
-            [store clearBackingOfView:view];
-            [store clearShadowOfView:view];
-            // 渐变视图与容器的底色、阴影也一起清掉：它们若留着，会在玻璃旁边留一圈残影。
-            [store clearBackingOfView:gradientView];
-            [store clearShadowOfView:gradientView];
-            [store clearBackingOfView:container];
-            [store clearShadowOfView:container];
-            UIView *painting = nil;
-            if ([bubble respondsToSelector:@selector(gradientView)]) painting = bubble.gradientView;
-            if (painting) [store hideView:painting];
-            CGFloat radius = gradientView.layer.cornerRadius > 0.0 ? gradientView.layer.cornerRadius
-                             : (view.layer.cornerRadius > 0.0 ? view.layer.cornerRadius : 18.0);
-            UIVisualEffectView *glass = [store placeGlassFor:gradientView in:container frame:gradientView.frame
-                                                       shape:DKChatGlassShapeRounded radius:radius
-                                                 interactive:NO tint:nil];
-            if (glass) {
-                glass.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-                gDKChatBubbleDiagLastReason = @"gradient-ok";
-            } else {
-                gDKChatBubbleDiagLastReason = @"glass-nil";
+            if (glassOn && !imageBubble) {
+                [store clearBackingOfView:view];
+                [store clearShadowOfView:view];
+                // 渐变视图与容器的底色、阴影也一起清掉：它们若留着，会在玻璃旁边留一圈残影。
+                [store clearBackingOfView:gradientView];
+                [store clearShadowOfView:gradientView];
+                [store clearBackingOfView:container];
+                [store clearShadowOfView:container];
+                UIView *painting = nil;
+                if ([bubble respondsToSelector:@selector(gradientView)]) painting = bubble.gradientView;
+                if (painting) [store hideView:painting];
+                CGFloat radius = gradientView.layer.cornerRadius > 0.0 ? gradientView.layer.cornerRadius
+                                 : (view.layer.cornerRadius > 0.0 ? view.layer.cornerRadius : 18.0);
+                UIVisualEffectView *glass = [store placeGlassFor:gradientView in:container frame:gradientView.frame
+                                                           shape:DKChatGlassShapeRounded radius:radius
+                                                     interactive:NO tint:nil];
+                if (glass) {
+                    glass.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+                    gDKChatBubbleDiagLastReason = @"gradient-ok";
+                } else {
+                    gDKChatBubbleDiagLastReason = @"glass-nil";
+                }
+            }
+            if (label && textColor) {
+                [store setTextColor:textColor forLabel:label];
+                if (!glassOn || imageBubble) gDKChatBubbleDiagLastReason = @"text-only";
             }
             [store end];
             return;
         }
-        if (!DKPrefBool(DKKeyChatBubbleGlass)) {
-            [DKChatGlassStore removeStoreForOwner:view];
-            gDKChatBubbleDiagLastReason = @"pref-off";
-            return;
-        }
-        if ([view isKindOfClass:UIImageView.class] && ((UIImageView *)view).image) {
-            [DKChatGlassStore removeStoreForOwner:view];
-            gDKChatBubbleDiagLastReason = @"image-view";
-            return;
-        }
+        BOOL glassOn = DKPrefBool(DKKeyChatBubbleGlass);
+        BOOL imageBubble = [view isKindOfClass:UIImageView.class] && ((UIImageView *)view).image;
         UIColor *background = view.backgroundColor;
-        if (!background || CGColorGetAlpha(background.CGColor) <= 0.01) {
+        BOOL clearBg = !background || CGColorGetAlpha(background.CGColor) <= 0.01;
+        BOOL glassAllowed = glassOn && !imageBubble && !clearBg;
+        id label = DKChatBubbleFindTextLabel(view, 5);
+        UIColor *textColor = label ? DKChatBubbleTextColorForSide(view) : nil;
+        if (!glassAllowed && !textColor) {
             [DKChatGlassStore removeStoreForOwner:view];
-            gDKChatBubbleDiagLastReason = @"clear-bg";
+            gDKChatBubbleDiagLastReason = !glassOn ? @"pref-off" : (imageBubble ? @"image-view" : @"clear-bg");
             return;
         }
         DKChatGlassStore *store = [DKChatGlassStore storeForOwner:view create:YES];
         if (!store || store.syncing) { gDKChatBubbleDiagLastReason = @"no-store-or-syncing"; return; }
         [store beginWithClear:NO style:view.traitCollection.userInterfaceStyle];
-        [store clearBackingOfView:view];
-        [store clearShadowOfView:view];
-        CGFloat radius = view.layer.cornerRadius > 0.0 ? view.layer.cornerRadius : 18.0;
-        UIVisualEffectView *glass = [store placeGlassFor:view in:view frame:view.bounds
-                                                   shape:DKChatGlassShapeRounded radius:radius
-                                             interactive:NO tint:nil];
-        if (glass) {
-            glass.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-            gDKChatBubbleDiagLastReason = @"ok";
-        } else {
-            gDKChatBubbleDiagLastReason = @"glass-nil";
+        if (glassAllowed) {
+            [store clearBackingOfView:view];
+            [store clearShadowOfView:view];
+            CGFloat radius = view.layer.cornerRadius > 0.0 ? view.layer.cornerRadius : 18.0;
+            UIVisualEffectView *glass = [store placeGlassFor:view in:view frame:view.bounds
+                                                       shape:DKChatGlassShapeRounded radius:radius
+                                                 interactive:NO tint:nil];
+            if (glass) {
+                glass.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+                gDKChatBubbleDiagLastReason = @"ok";
+            } else {
+                gDKChatBubbleDiagLastReason = @"glass-nil";
+            }
+        }
+        if (label && textColor) {
+            [store setTextColor:textColor forLabel:label];
+            if (!glassAllowed) gDKChatBubbleDiagLastReason = @"text-only";
         }
         [store end];
     } else {
@@ -152,6 +222,10 @@ static NSString *DKChatBubbleDiagReport(void) {
     [report appendFormat:@"液态气泡开关：%@；聊天页液态玻璃主开关：%@\n",
      DKPrefBool(DKKeyChatBubbleGlass) ? @"开" : @"关",
      DKPrefBool(DKKeyChatInputGlass) ? @"开" : @"关"];
+    [report appendFormat:@"聊天文字改色：%@；对方色：%@；自己色：%@\n",
+     DKPrefBool(DKKeyChatBubbleTextColorEnabled) ? @"开" : @"关",
+     DKChatBubbleStoredTextColor(DKKeyChatBubbleTextColorIncoming) ? @"已选" : @"未选",
+     DKChatBubbleStoredTextColor(DKKeyChatBubbleTextColorOutgoing) ? @"已选" : @"未选"];
     [report appendFormat:@"气泡 presenter 类存在：%@\n", gDKChatBubbleDiagClassFound ? @"是" : @"否"];
     [report appendFormat:@"updateView 触发次数：%lu\n", (unsigned long)gDKChatBubbleDiagFireCount];
     [report appendFormat:@"渐变视图类存在：%@；渐变视图触发次数：%lu\n",
@@ -232,6 +306,27 @@ static NSString *DKChatBubbleDiagReport(void) {
         AWESettingItemModel *item = DKMakeSwitch(DKKeyChatBubbleGlass, @"液态气泡",
             @"消息文字气泡改用液态玻璃材质；图片气泡与无底色内容保持原生。需 iOS 26。");
         DKSettingsOnChange(item, ^{ DKChatBubbleRefresh(); });
+        return item;
+    });
+    // 聊天文字改色：总开关 + 两侧颜色。颜色行不进备份（未选色时存值为空即原生，备份写回默认白会把浅色气泡的文字染白）。
+    DKSettingsRegister(DKKeyChatBubbleTextColorEnabled, ^AWESettingItemModel *{
+        AWESettingItemModel *item = DKMakeSwitch(DKKeyChatBubbleTextColorEnabled, @"聊天文字改色",
+            @"对方和自己的消息文字各用一个自定义颜色；只对已选过颜色的一侧生效，未选的一侧保持原生。关闭后两边都恢复原生。");
+        DKSettingsOnChange(item, ^{ DKChatBubbleRefresh(); });
+        return item;
+    });
+    DKSettingsRegister(DKKeyChatBubbleTextColorIncoming, ^AWESettingItemModel *{
+        DKColorSample *sample = [DKColorSample new];
+        sample.text = @"对方发来的消息";
+        AWESettingItemModel *item = DKMakeColorPicker(DKKeyChatBubbleTextColorIncoming, @"对方文字颜色", sample);
+        DKSettingsOnChange(DKSettingsWithoutBackup(item), ^{ DKChatBubbleRefresh(); });
+        return item;
+    });
+    DKSettingsRegister(DKKeyChatBubbleTextColorOutgoing, ^AWESettingItemModel *{
+        DKColorSample *sample = [DKColorSample new];
+        sample.text = @"自己发出的消息";
+        AWESettingItemModel *item = DKMakeColorPicker(DKKeyChatBubbleTextColorOutgoing, @"自己文字颜色", sample);
+        DKSettingsOnChange(DKSettingsWithoutBackup(item), ^{ DKChatBubbleRefresh(); });
         return item;
     });
     DKSettingsRegister(DKKeyDiagExport, ^AWESettingItemModel *{

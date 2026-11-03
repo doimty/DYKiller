@@ -399,6 +399,9 @@ static NSArray<DKSettingsSection *> *DKBuildMain(void) {
         DKSection(@"聊天页", @[
             DKRow(DKKeyChatInputGlass, @"ic_msg_outlined_20"),
             DKRow(DKKeyChatBubbleGlass, @"ic_msg_outlined_20"),
+            DKRow(DKKeyChatBubbleTextColorEnabled, @"ic_msg_outlined_20"),
+            DKRow(DKKeyChatBubbleTextColorIncoming, @"ic_pensketch_outlined_20"),
+            DKRow(DKKeyChatBubbleTextColorOutgoing, @"ic_pensketch_outlined_20"),
             DKNotedPage(@"聊天页顶栏自定义", @"ic_rectangleportraitmagic_outlined_20", DKKeyChatTopCustomPage,
                         @"调整聊天页顶栏的模糊效果与头像信息排列，需先开启「聊天页液态玻璃」。", @[
                 DKSection(@"模糊", @[
@@ -664,6 +667,8 @@ NSArray<NSString *> *DKSettingsLayoutRequires(NSString *key) {
             DKKeyChatTopOnlinePosition:  @[ DKKeyChatTopCenter ],
             DKKeyMinimumLikes:           @[ DKKeyFilterLowLikes ],
             DKKeyProfileSettingsEntryName: @[ DKKeyProfileSettingsEntry ],
+            DKKeyChatBubbleTextColorIncoming: @[ DKKeyChatBubbleTextColorEnabled ],
+            DKKeyChatBubbleTextColorOutgoing: @[ DKKeyChatBubbleTextColorEnabled ],
             DKKeyDanmakuColorMode: @[ DKKeyDanmakuColorEnabled ],
             DKKeyDanmakuFixedColor: @[ DKKeyDanmakuColorEnabled ],
             DKKeyDanmakuHexColor: @[ DKKeyDanmakuColorEnabled ],

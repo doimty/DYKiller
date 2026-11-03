@@ -50,6 +50,11 @@ API_AVAILABLE(ios(26.0))
 /// 气泡渐变的上色子视图用它：藏起后底下的玻璃才能露出来。
 - (void)hideView:(UIView *)view;
 
+/// 给文字视图换色（记下换色前的富文本）；下一轮未声明或关闭时，若文字内容未变则恢复原文。
+/// 消息文字是 TextKit 标签，没有 textColor 属性，颜色在 attributedText 的前景色属性里；换色只改正文色区间
+/// 与无前景色区间，@、链接等异色不动。视图复用给了新消息时不写回旧文本，只丢掉记录。
+- (void)setTextColor:(UIColor *)color forLabel:(id)label;
+
 /// 该视图的底色是否已由本仓库接管。
 - (BOOL)tracksBackingOfView:(UIView *)view;
 
