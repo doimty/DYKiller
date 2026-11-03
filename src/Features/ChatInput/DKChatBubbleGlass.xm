@@ -189,9 +189,11 @@ static NSString *DKChatBubbleDiagReport(void) {
 }
 - (void)didMoveToSuperview {
     %orig;
-    if (!self.superview) return;
+    // 运行时绑定的 hook 类在编译期没有类型，self 是无类型 id，不能直接点属性，先转成 UIView *。
+    UIView *gradientSelf = (UIView *)self;
+    if (!gradientSelf.superview) return;
     gDKChatBubbleDiagGradientFireCount++;
-    DKChatBubbleSync(self);
+    DKChatBubbleSync(gradientSelf);
 }
 %end
 %end
