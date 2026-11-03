@@ -185,6 +185,20 @@ static void DKStartExport(DKDebugExportContext *context, DKDebugExportMode mode)
     }];
 }
 
+void DKDebugExportPageWithDiagnostics(UIViewController *presenter, NSString *diagnosticsText) {
+    if (!presenter) return;
+    UIWindow *targetWindow = DKDebugTargetWindow();
+    if (!targetWindow) {
+        DKPresentError(presenter, @"没有找到可导出的 App 窗口");
+        return;
+    }
+    DKDebugExportContext *context = DKDebugCaptureContext(targetWindow, CGPointZero, nil);
+    context.presenter = presenter;
+    context.sourceView = presenter.view;
+    context.diagnosticsText = diagnosticsText;
+    DKStartExport(context, DKDebugExportModePage);
+}
+
 static UIWindowScene *DKDebugForegroundScene(void) {
     if (@available(iOS 13.0, *)) {
         UIWindow *target = DKDebugTargetWindow();

@@ -179,7 +179,9 @@ static NSString *DKReadme(DKDebugExportContext *context, DKDebugExportMode mode)
          capture.actualState ?: @"unknown"];
     } else {
         [text appendString:@"Contents:\n- page/: UI 主线程快照与本页类\n"];
-        [text appendString:@"- probe/tabbar.txt: 液态玻璃底栏现场\n- ui/: 目标窗口截图\n"];
+        [text appendString:@"- probe/tabbar.txt: 液态玻璃底栏现场\n"];
+        if (context.diagnosticsText.length) [text appendString:@"- probe/bubble-diagnostics.txt: 附加诊断文本\n"];
+        [text appendString:@"- ui/: 目标窗口截图\n"];
     }
     return text;
 }
@@ -278,6 +280,7 @@ DKDebugExportResult *DKDebugCreateExport(DKDebugExportContext *context,
     DKWriteString(sink, @"README.txt", DKReadme(context, mode), mode == DKDebugExportModeAudio);
     DKWriteData(sink, @"ui/screenshot.png", context.screenshotPNG, NO);
     DKWriteString(sink, @"probe/tabbar.txt", context.probeText, NO);
+    if (context.diagnosticsText.length) DKWriteString(sink, @"probe/bubble-diagnostics.txt", context.diagnosticsText, NO);
 
     if (mode == DKDebugExportModeAudio) {
         DKWriteAudioFiles(sink, context.audioCapture, progress);

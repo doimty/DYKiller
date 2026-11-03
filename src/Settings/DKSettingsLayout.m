@@ -526,6 +526,7 @@ static NSArray<DKSettingsSection *> *DKBuildMain(void) {
         ]),
         DKSection(@"调试", @[
             DKRow(DKKeyDebugInspectorEnabled, @"ic_videosearch_outlined_20"),
+            DKRow(DKKeyDiagExport, @"ic_phonearrowup_outlined_20"),
         ]),
         DKSection(@"高级", @[
             DKRow(DKKeyAdjustRangeExtended, @"ic_fullscreen_outlined_16"),
