@@ -64,6 +64,11 @@ static void DKChatBubbleRefresh(void) {
     if (!gDKChatBubbleViews) gDKChatBubbleViews = [NSHashTable weakObjectsHashTable];
     if (view) [gDKChatBubbleViews addObject:view];
     DKChatBubbleSync(view);
+    // updateView 可能在布局前触发（此时 bounds 还是空的，同步会直接跳过且不再重试），
+    // 下一个主循环再补一次，布局完成后的尺寸就能玻璃化。
+    if (view && CGRectIsEmpty(view.bounds)) {
+        dispatch_async(dispatch_get_main_queue(), ^{ DKChatBubbleSync(view); });
+    }
 }
 %end
 %end

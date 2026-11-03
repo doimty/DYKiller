@@ -335,7 +335,7 @@ static CGFloat DKChatTopCenterLayout(DKChatTopLayout *layout, AWENavigationBar *
     spec.row = row;
     spec.leftEdge = leftEdge;
     spec.rightEdge = rightEdge;
-    spec.avatarSide = kDKChatTopAvatarSide;
+    spec.avatarSide = DKChatTopAvatarHidden() ? 0.0 : kDKChatTopAvatarSide;
     spec.name = CGRectIsNull(nameRect) ? CGSizeZero : nameRect.size;
     spec.streak.size = streak ? streakRect.size : CGSizeZero;
     spec.streak.place = DKChatTopPlaceOfKey(DKKeyChatTopStreakPosition);
@@ -470,8 +470,8 @@ void DKChatTopBarSync(UIView *view) {
             [store clearBackingOfView:bar.bottomLineView];
             BOOL hideAvatar = DKChatTopAvatarHidden();
             DKChatTopAvatarVisibilitySync(bar, hideAvatar);
-            CGFloat carrierBottom = (DKChatTopCentered() && !hideAvatar) ? DKChatTopCenterLayout(layout, bar, carrier)
-                                                                        : DKChatTopDefaultLayout(layout, bar, carrier);
+            CGFloat carrierBottom = DKChatTopCentered() ? DKChatTopCenterLayout(layout, bar, carrier)
+                                                      : DKChatTopDefaultLayout(layout, bar, carrier);
             bottom = [carrier convertPoint:CGPointMake(0.0, carrierBottom) toView:bar].y;
             for (DKChatTopSlot *slot in layout.slots) {
                 if (!slot.glass) continue;
@@ -725,7 +725,7 @@ static void DKChatTopPageSync(UIViewController *host) {
     });
     DKSettingsRegister(DKKeyChatTopHideAvatar, ^AWESettingItemModel *{
         AWESettingItemModel *item = DKMakeSwitch(DKKeyChatTopHideAvatar, @"隐藏聊天头像",
-            @"隐藏聊天页顶栏的头像，不再占位；居中显示头像开启时，隐藏后顶栏回到默认排列。关闭液态玻璃后头像恢复原生显示。");
+            @"隐藏聊天页顶栏的头像，不再占位；居中显示头像开启时，名称胶囊仍保持居中。关闭液态玻璃后头像恢复原生显示。");
         DKSettingsOnChange(item, ^{ DKChatTopBarRefresh(); });
         return item;
     });
