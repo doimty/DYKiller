@@ -1,4 +1,4 @@
-// 聊天顶栏和群功能栏的悬浮玻璃，复用原生控件位置与点击；可选居中头像与顶部渐变模糊。
+// 聊天顶栏和群功能栏的悬浮玻璃，复用原生控件位置与点击；可选居中头像、隐藏顶栏头像与顶部渐变模糊。
 #import "DKChatTopBar.h"
 #import "DKChatInput.h"
 #import "DKChatInputLayout.h"
@@ -90,6 +90,29 @@ static DKChatTopSlot *DKChatTopSlotMake(UIView *source, CGRect frame, CGFloat ra
 
 static BOOL DKChatTopVisible(UIView *view) {
     return view && !view.hidden && view.alpha > 0.01 && !CGRectIsEmpty(view.bounds);
+}
+
+static BOOL DKChatTopAvatarHidden(void) {
+    return DKPrefBool(DKKeyChatTopHideAvatar);
+}
+
+// 经标题视图找头像栈：头像淡出后不再通过可见性筛选（否则关开关时找不回它），标题视图本身始终可见。
+static UIView *DKChatTopAvatarStack(AWENavigationBar *bar) {
+    for (UIView *container in @[ bar.leftBtnsContainerView ?: bar, bar.rightBtnsContainerView ?: bar ]) {
+        for (UIView *view in container.subviews) {
+            if (DKChatInputIsKind(view, @"AWEIMMessageListNaviBarTitleView")) {
+                return ((AWEIMMessageListNaviBarTitleView *)view).avatarStackView;
+            }
+        }
+    }
+    return nil;
+}
+
+// 顶栏头像显隐：淡出后布局筛选自动跳过它（默认与居中两路都不再给它槽位），关开关时同一路径恢复。
+// 居中模式下隐藏头像时不跑居中布局（名称胶囊是按头像底边定位的，留着会空出一块头像高），改回默认排列。
+static void DKChatTopAvatarVisibilitySync(AWENavigationBar *bar, BOOL hidden) {
+    UIView *avatar = DKChatTopAvatarStack(bar);
+    if (avatar) DKAdjustAlpha(avatar, hidden ? 0.0 : 1.0);
 }
 
 static CGPoint DKChatTopMid(CGRect rect) {
@@ -421,6 +444,7 @@ void DKChatTopBarSync(UIView *view) {
             UIView *dot = layout.onlineDot;
             [layout reset];
             objc_setAssociatedObject(bar, &kDKChatTopLayoutKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            DKChatTopAvatarVisibilitySync(bar, NO);
             DKChatTopAvatarNotchSync(dot);
             [DKChatGlassStore removeStoreForOwner:bar];
             DKChatTopBlurSync(bar, nil, 0.0, UIUserInterfaceStyleUnspecified, NO);
@@ -444,8 +468,10 @@ void DKChatTopBarSync(UIView *view) {
             [store clearBackingOfView:bar];
             [store clearBackingOfView:carrier];
             [store clearBackingOfView:bar.bottomLineView];
-            CGFloat carrierBottom = DKChatTopCentered() ? DKChatTopCenterLayout(layout, bar, carrier)
-                                                        : DKChatTopDefaultLayout(layout, bar, carrier);
+            BOOL hideAvatar = DKChatTopAvatarHidden();
+            DKChatTopAvatarVisibilitySync(bar, hideAvatar);
+            CGFloat carrierBottom = (DKChatTopCentered() && !hideAvatar) ? DKChatTopCenterLayout(layout, bar, carrier)
+                                                                        : DKChatTopDefaultLayout(layout, bar, carrier);
             bottom = [carrier convertPoint:CGPointMake(0.0, carrierBottom) toView:bar].y;
             for (DKChatTopSlot *slot in layout.slots) {
                 if (!slot.glass) continue;
@@ -694,6 +720,12 @@ static void DKChatTopPageSync(UIViewController *host) {
     DKSettingsRegister(DKKeyChatTopCenter, ^AWESettingItemModel *{
         AWESettingItemModel *item = DKSettingsWithInfo(DKMakeChoice(DKKeyChatTopCenter, @"居中显示聊天头像", @[ @"默认", @"居中" ]),
             @"居中：头像放大居中，名称胶囊在头像下方，火花与在线信息按下方两项设置摆放；返回、通话与菜单仍在两侧。默认：保持返回、头像、名称、通话、菜单从左到右排列。");
+        DKSettingsOnChange(item, ^{ DKChatTopBarRefresh(); });
+        return item;
+    });
+    DKSettingsRegister(DKKeyChatTopHideAvatar, ^AWESettingItemModel *{
+        AWESettingItemModel *item = DKMakeSwitch(DKKeyChatTopHideAvatar, @"隐藏聊天头像",
+            @"隐藏聊天页顶栏的头像，不再占位；居中显示头像开启时，隐藏后顶栏回到默认排列。关闭液态玻璃后头像恢复原生显示。");
         DKSettingsOnChange(item, ^{ DKChatTopBarRefresh(); });
         return item;
     });

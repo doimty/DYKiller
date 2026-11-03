@@ -396,6 +396,7 @@ static NSArray<DKSettingsSection *> *DKBuildMain(void) {
                 ]),
                 DKSection(@"头像与信息", @[
                     DKRow(DKKeyChatTopCenter, @"ic_personcircle_outlined"),
+                    DKRow(DKKeyChatTopHideAvatar, @"ic_personcircleclean_outlined_20"),
                     DKRow(DKKeyChatTopStreakPosition, @"ic_fire_outlined_20"),
                     DKRow(DKKeyChatTopOnlinePosition, @"ic_user_outlined_20"),
                 ]),

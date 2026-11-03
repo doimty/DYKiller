@@ -26,6 +26,7 @@ static NSSet<NSString *> *DKGlassGatedKeySet(void) {
                DKKeyChatTopCustomPage,
                DKKeyChatTopBlur,
                DKKeyChatTopCenter,
+               DKKeyChatTopHideAvatar,
                DKKeyChatTopStreakPosition,
                DKKeyChatTopOnlinePosition,
                DKKeyTopBarGlass,

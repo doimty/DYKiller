@@ -368,10 +368,11 @@ static NSString *const DKKeyChatRemoveOnline            = @"DYKillerChatRemoveOn
 static NSString *const DKKeyChatRemoveCall              = @"DYKillerChatRemoveCall";
 static NSString *const DKKeyChatRemoveMenu              = @"DYKillerChatRemoveMenu";
 static NSString *const DKKeyChatGroupZoneNoAutoExpand   = @"DYKillerChatGroupZoneNoAutoExpand";
-// 聊天页顶栏自定义：子页面入口、顶部渐变模糊、居中头像（0 默认 / 1 居中）、火花与在线位置（0 居中 / 1 左侧 / 2 右侧）。
+// 聊天页顶栏自定义：子页面入口、顶部渐变模糊、居中头像（0 默认 / 1 居中）、隐藏顶栏头像、火花与在线位置（0 居中 / 1 左侧 / 2 右侧）。
 static NSString *const DKKeyChatTopCustomPage           = @"DYKillerChatTopCustomPage";
 static NSString *const DKKeyChatTopBlur                 = @"DYKillerChatTopBlur";
 static NSString *const DKKeyChatTopCenter               = @"DYKillerChatTopCenter";
+static NSString *const DKKeyChatTopHideAvatar           = @"DYKillerChatTopHideAvatar";
 static NSString *const DKKeyChatTopStreakPosition       = @"DYKillerChatTopStreakPosition";
 static NSString *const DKKeyChatTopOnlinePosition       = @"DYKillerChatTopOnlinePosition";
 
