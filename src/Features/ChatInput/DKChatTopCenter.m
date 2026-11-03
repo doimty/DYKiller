@@ -78,7 +78,11 @@ DKChatTopCenterFrames DKChatTopCenterFramesMake(DKChatTopCenterSpec spec) {
         width = MAX(width, center[i]->size.width);
     }
     width = MIN(width + kDKChatTopCenterPadding * 2.0, CGRectGetWidth(row) - kDKChatTopCenterGap * 2.0);
-    frames.capsule = CGRectMake(CGRectGetMidX(row) - width * 0.5, CGRectGetMaxY(frames.avatar) - kDKChatTopCapsuleOverlap,
+    // 头像隐藏时没有头像可挂胶囊：胶囊在行内垂直居中，和返回、菜单对齐；
+    // 头像在时保持原来的头像下方悬挂。
+    CGFloat capsuleY = side == 0.0 ? CGRectGetMidY(row) - height * 0.5
+                                   : CGRectGetMaxY(frames.avatar) - kDKChatTopCapsuleOverlap;
+    frames.capsule = CGRectMake(CGRectGetMidX(row) - width * 0.5, capsuleY,
                                 width, height);
     frames.capsuleRadius = centerCount ? MIN(kDKChatTopCardRadius, height * 0.5) : height * 0.5;
     CGFloat y = CGRectGetMinY(frames.capsule) + padding;
