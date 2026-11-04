@@ -349,17 +349,20 @@ static void DKChatBubbleShareSync(UIView *bubbleView) {
         if ([bubble respondsToSelector:@selector(bubleBgView)]) bgView = bubble.bubleBgView;
         if (!bgView) { gDKChatBubbleDiagShareLastReason = @"share-no-bgview"; return; }
         if (!bgView.superview) { gDKChatBubbleDiagShareLastReason = @"share-no-container"; return; }
-        BOOL hasBackground = YES;
-        if ([bubble respondsToSelector:@selector(hasBackground)]) hasBackground = bubble.hasBackground;
-        if (!DKPrefBool(DKKeyChatBubbleGlass) || !hasBackground) {
+        // 不再以 hasBackground 设门：该标记未必表示卡片有没有底色，真机上分享卡即使标记为无背景也照样是白卡；
+        // 只要液态开关开着，卡片就该玻璃化，关掉时仓库逐项还原。
+        if (!DKPrefBool(DKKeyChatBubbleGlass)) {
             [DKChatGlassStore removeStoreForOwner:bgView];
-            gDKChatBubbleDiagShareLastReason = !DKPrefBool(DKKeyChatBubbleGlass) ? @"pref-off" : @"share-no-background";
+            gDKChatBubbleDiagShareLastReason = @"pref-off";
             return;
         }
         if (CGRectIsEmpty(bgView.frame)) { gDKChatBubbleDiagShareLastReason = @"share-empty-bgframe"; return; }
         DKChatGlassStore *store = [DKChatGlassStore storeForOwner:bgView create:YES];
         if (!store || store.syncing) { gDKChatBubbleDiagShareLastReason = @"no-store-or-syncing"; return; }
         [store beginWithClear:DKPrefBool(DKKeyChatInputGlassClear) style:bubbleView.traitCollection.userInterfaceStyle];
+        // 卡片本身的底色也要清：只清内层底色视图时，玻璃盖在卡片的白底上，透出来的还是白。
+        [store clearBackingOfView:bubbleView];
+        [store clearShadowOfView:bubbleView];
         [store clearBackingOfView:bgView];
         [store clearShadowOfView:bgView];
         DKChatBubbleClearOpaqueBackings(store, bubbleView, 3);
@@ -412,6 +415,14 @@ static void DKChatBubbleCardSync(UIView *cardView) {
                 CGFloat rowRadius = container.layer.cornerRadius > 0.0 ? container.layer.cornerRadius : 12.0;
                 DKChatBubblePlaceGlassOnce(store, container, container.superview, container.frame, rowRadius);
             }
+        }
+        // 语音引用 pill：昵称与秒数原生是白字，玻璃化后底变亮，白字看不清；跟随该侧文字色，未设时默认黑字。
+        if ([cardView isKindOfClass:NSClassFromString(@"LSIMMessageReplyReferenceAudioContentView")]) {
+            UIColor *pillColor = DKChatBubbleTextColorForSide(cardView);
+            if (!pillColor) pillColor = UIColor.blackColor;
+            NSMutableArray *pillLabels = [NSMutableArray array];
+            DKChatBubbleCollectLabels(cardView, 3, pillLabels);
+            for (id pillLabel in pillLabels) [store setTextColor:pillColor forLabel:pillLabel];
         }
         [store end];
     } else {
@@ -711,6 +722,29 @@ static NSString *DKChatBubbleDiagReport(void) {
 %end
 %end
 
+%group DKChatBubbleCardVoiceQuoteHooks
+%hook DKChatBubbleCardVoiceQuote
+- (void)didMoveToSuperview {
+    %orig;
+    UIView *cardSelf = (UIView *)self;
+    if (!cardSelf.superview) return;
+    gDKChatBubbleDiagCardFireCount++;
+    if (!gDKChatBubbleCardViews) gDKChatBubbleCardViews = [NSHashTable weakObjectsHashTable];
+    [gDKChatBubbleCardViews addObject:cardSelf];
+    DKChatBubbleCardSync(cardSelf);
+}
+- (void)setFrame:(CGRect)frame {
+    %orig;
+    gDKChatBubbleDiagCardFireCount++;
+    DKChatBubbleCardSync((UIView *)self);
+}
+- (void)layoutSubviews {
+    %orig;
+    DKChatBubbleCardSync((UIView *)self);
+}
+%end
+%end
+
 // 语音条直挂：图标与波纹不是文字，文字改色动不到它们；在此单独把语音条内部接进文字色跟随。
 %group DKChatBubbleAudioHooks
 %hook DKChatBubbleAudioView
@@ -793,6 +827,8 @@ static NSString *DKChatBubbleDiagReport(void) {
             DKChatBubbleCardQuoteImage = NSClassFromString(@"AWEIMQuoteImageContentView"));
         %init(DKChatBubbleCardSwiftQuoteHooks,
             DKChatBubbleCardSwiftQuote = NSClassFromString(@"_TtC13AWEFormatImpl16MessageQuoteView"));
+        %init(DKChatBubbleCardVoiceQuoteHooks,
+            DKChatBubbleCardVoiceQuote = NSClassFromString(@"LSIMMessageReplyReferenceAudioContentView"));
         %init(DKChatBubbleAudioHooks,
             DKChatBubbleAudioView = NSClassFromString(@"AWEIMAudioContentView"));
     }
