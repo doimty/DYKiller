@@ -125,7 +125,10 @@ static BOOL DKChatBubbleIsChatView(UIView *view) {
         if ([r isKindOfClass:UIViewController.class]) {
             Class listClass = NSClassFromString(@"AWEIMMessageListViewController");
             Class baseClass = NSClassFromString(@"AWEIMMessageBaseViewController");
-            if ((listClass && [r isKindOfClass:listClass]) || (baseClass && [r isKindOfClass:baseClass])) return YES;
+            // 顶部悬浮提示容器也算：反诈提示条等就挂在这个容器里（树上已证实），它是聊天页内的悬浮层，不是别的页面。
+            Class tipsClass = NSClassFromString(@"IESIMConversationSwiftImpl.IESIMMultiTopFloatingTipsContainerViewController");
+            if ((listClass && [r isKindOfClass:listClass]) || (baseClass && [r isKindOfClass:baseClass]) ||
+                (tipsClass && [r isKindOfClass:tipsClass])) return YES;
             return NO;
         }
         r = r.nextResponder;
@@ -404,7 +407,9 @@ static void DKChatBubbleCardSync(UIView *cardView) {
         // 引用行合并：引用视图若挂在气泡容器外的独立行里（气泡容器的兄弟行），光给引用视图盖玻璃不够，
         // 那一行本身还是一块；把这一行也清底色+盖玻璃，引用才算并进液态气泡。
         // 只认同时满足两点的父容器：子树里没有渐变视图（不是气泡容器），宽度明显小于 Cell（不是 Cell 级容器）。
-        if (container.superview && !DKChatBubbleFindGradient(container, 4)) {
+        // 容器是 UICollectionView 时不做行合并：行玻璃会盖住整个悬浮条区域（440×72），而不是提示条本身（424×48）。
+        if (container.superview && ![container isKindOfClass:UICollectionView.class] &&
+            !DKChatBubbleFindGradient(container, 4)) {
             Class cellClass = NSClassFromString(@"AWEIMReusableCommonCell");
             UIView *cell = container;
             for (NSInteger i = 0; i < 8 && cell && !(cellClass && [cell isKindOfClass:cellClass]); i++) cell = cell.superview;
@@ -745,6 +750,33 @@ static NSString *DKChatBubbleDiagReport(void) {
 %end
 %end
 
+%group DKChatBubbleCardTopTipHooks
+%hook DKChatBubbleCardTopTip
+- (void)didMoveToSuperview {
+    %orig;
+    UIView *cardSelf = (UIView *)self;
+    // 提示条被点 ✕ 关掉时从父视图摘除：此时不再同步，仓库要清掉玻璃与底色还原，否则一块空玻璃留在聊天顶部。
+    if (!cardSelf.superview) {
+        [DKChatGlassStore removeStoreForOwner:cardSelf];
+        return;
+    }
+    gDKChatBubbleDiagCardFireCount++;
+    if (!gDKChatBubbleCardViews) gDKChatBubbleCardViews = [NSHashTable weakObjectsHashTable];
+    [gDKChatBubbleCardViews addObject:cardSelf];
+    DKChatBubbleCardSync(cardSelf);
+}
+- (void)setFrame:(CGRect)frame {
+    %orig;
+    gDKChatBubbleDiagCardFireCount++;
+    DKChatBubbleCardSync((UIView *)self);
+}
+- (void)layoutSubviews {
+    %orig;
+    DKChatBubbleCardSync((UIView *)self);
+}
+%end
+%end
+
 // 语音条直挂：图标与波纹不是文字，文字改色动不到它们；在此单独把语音条内部接进文字色跟随。
 %group DKChatBubbleAudioHooks
 %hook DKChatBubbleAudioView
@@ -829,6 +861,8 @@ static NSString *DKChatBubbleDiagReport(void) {
             DKChatBubbleCardSwiftQuote = NSClassFromString(@"_TtC13AWEFormatImpl16MessageQuoteView"));
         %init(DKChatBubbleCardVoiceQuoteHooks,
             DKChatBubbleCardVoiceQuote = NSClassFromString(@"LSIMMessageReplyReferenceAudioContentView"));
+        %init(DKChatBubbleCardTopTipHooks,
+            DKChatBubbleCardTopTip = NSClassFromString(@"IESIMConversationSwiftImpl.IESIMMultiTopFloatingTipsCollectionViewGeneralCell"));
         %init(DKChatBubbleAudioHooks,
             DKChatBubbleAudioView = NSClassFromString(@"AWEIMAudioContentView"));
     }
