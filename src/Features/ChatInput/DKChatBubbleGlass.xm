@@ -5,6 +5,8 @@
 //  聊天消息液态气泡：消息内容背景（AWEIMChatCellContentBackgroundPresenter 管的那块底色）
 //  改用液态玻璃材质。图片气泡（UIImageView 自带气泡图）与无底色内容不做玻璃，只保留原生样子，
 //  避免玻璃盖住气泡图或给系统提示加一层多余材质。
+//  引用卡片（分享评论，AWEIMCommentShareCommentBubleView）不走上面两条路，单独挂它的
+//  bubleBgView：清底色、玻璃放父容器第 0 层，文字与视频缩略图不动；无底卡片跳过。
 //  底色、圆角与玻璃槽位由挂在气泡视图上的 DKChatGlassStore 管理，关闭功能或视图复用时逐项还原。
 //  头文件证据（抖音 40.9.0 解密包，AwemeCore）：
 //   - AWEIMChatCellContentBackgroundPresenter -updateView:withContext:（v32@0:8@16@24），
@@ -25,12 +27,16 @@
 #import <UIKit/UIKit.h>
 
 static NSHashTable *gDKChatBubbleViews;
+static NSHashTable *gDKChatBubbleShareViews;
 
 // 诊断状态：只记录、不改变同步逻辑；导出时随诊断包一起发出来。
 static BOOL gDKChatBubbleDiagClassFound;
 static NSUInteger gDKChatBubbleDiagFireCount;
 static BOOL gDKChatBubbleDiagGradientClassFound;
 static NSUInteger gDKChatBubbleDiagGradientFireCount;
+static BOOL gDKChatBubbleDiagShareClassFound;
+static NSUInteger gDKChatBubbleDiagShareFireCount;
+static NSString *gDKChatBubbleDiagShareLastReason;
 static NSString *gDKChatBubbleDiagLastReason;
 static NSString *gDKChatBubbleDiagLastViewClass;
 
@@ -203,9 +209,51 @@ static void DKChatBubbleSync(UIView *view) {
     }
 }
 
+// 引用卡片（分享评论）不走普通气泡路：它的底色在 bubleBgView 上，玻璃放进底色视图的父容器第 0 层，
+// 文字与视频缩略图都在上层，不动。仓库以 bubleBgView 为宿主，开关关掉或复用时逐项还原。
+static void DKChatBubbleShareSync(UIView *bubbleView) {
+    if (@available(iOS 26.0, *)) {
+        if (!bubbleView) { gDKChatBubbleDiagShareLastReason = @"nil-view"; return; }
+        if (CGRectIsEmpty(bubbleView.bounds)) { gDKChatBubbleDiagShareLastReason = @"empty-bounds"; return; }
+        id bubble = bubbleView;
+        UIView *bgView = nil;
+        if ([bubble respondsToSelector:@selector(bubleBgView)]) bgView = [bubble bubleBgView];
+        if (!bgView) { gDKChatBubbleDiagShareLastReason = @"share-no-bgview"; return; }
+        if (!bgView.superview) { gDKChatBubbleDiagShareLastReason = @"share-no-container"; return; }
+        BOOL hasBackground = YES;
+        if ([bubble respondsToSelector:@selector(hasBackground)]) hasBackground = [bubble hasBackground];
+        if (!DKPrefBool(DKKeyChatBubbleGlass) || !hasBackground) {
+            [DKChatGlassStore removeStoreForOwner:bgView];
+            gDKChatBubbleDiagShareLastReason = !DKPrefBool(DKKeyChatBubbleGlass) ? @"pref-off" : @"share-no-background";
+            return;
+        }
+        if (CGRectIsEmpty(bgView.frame)) { gDKChatBubbleDiagShareLastReason = @"share-empty-bgframe"; return; }
+        DKChatGlassStore *store = [DKChatGlassStore storeForOwner:bgView create:YES];
+        if (!store || store.syncing) { gDKChatBubbleDiagShareLastReason = @"no-store-or-syncing"; return; }
+        [store beginWithClear:NO style:bubbleView.traitCollection.userInterfaceStyle];
+        [store clearBackingOfView:bgView];
+        [store clearShadowOfView:bgView];
+        CGFloat radius = bgView.layer.cornerRadius > 0.0 ? bgView.layer.cornerRadius
+                         : (bubbleView.layer.cornerRadius > 0.0 ? bubbleView.layer.cornerRadius : 16.0);
+        UIVisualEffectView *glass = [store placeGlassFor:bgView in:bgView.superview frame:bgView.frame
+                                                   shape:DKChatGlassShapeRounded radius:radius
+                                             interactive:NO tint:nil];
+        if (glass) {
+            glass.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+            gDKChatBubbleDiagShareLastReason = @"share-ok";
+        } else {
+            gDKChatBubbleDiagShareLastReason = @"glass-nil";
+        }
+        [store end];
+    } else {
+        gDKChatBubbleDiagShareLastReason = @"not-ios26";
+    }
+}
+
 static void DKChatBubbleRefresh(void) {
     if (!NSThread.isMainThread) { dispatch_async(dispatch_get_main_queue(), ^{ DKChatBubbleRefresh(); }); return; }
     for (UIView *view in gDKChatBubbleViews.allObjects) DKChatBubbleSync(view);
+    for (UIView *view in gDKChatBubbleShareViews.allObjects) DKChatBubbleShareSync(view);
 }
 
 // 诊断报告：点「导出诊断日志」那一刻现算，不读缓存，导出的包里 probe/bubble-diagnostics.txt 就是它。
@@ -231,6 +279,10 @@ static NSString *DKChatBubbleDiagReport(void) {
     [report appendFormat:@"渐变视图类存在：%@；渐变视图触发次数：%lu\n",
      gDKChatBubbleDiagGradientClassFound ? @"是" : @"否",
      (unsigned long)gDKChatBubbleDiagGradientFireCount];
+    [report appendFormat:@"引用卡片类存在：%@；引用卡片触发次数：%lu；上次引用同步：%@\n",
+     gDKChatBubbleDiagShareClassFound ? @"是" : @"否",
+     (unsigned long)gDKChatBubbleDiagShareFireCount,
+     gDKChatBubbleDiagShareLastReason ?: @"（尚未同步）"];
     [report appendFormat:@"已跟踪气泡视图：%lu 个\n", (unsigned long)gDKChatBubbleViews.allObjects.count];
     [report appendFormat:@"上次同步结果：%@\n", gDKChatBubbleDiagLastReason ?: @"（尚未同步）"];
     [report appendFormat:@"上次同步视图类型：%@\n", gDKChatBubbleDiagLastViewClass ?: @"（无）"];
@@ -300,6 +352,29 @@ static NSString *DKChatBubbleDiagReport(void) {
 %end
 %end
 
+// 引用卡片直挂：分享评论卡片不走 presenter 与渐变路，在此单独接玻璃；与普通气泡共用同一开关，幂等。
+%group DKChatBubbleShareHooks
+%hook DKChatBubbleShareView
+- (void)updateWithModel:(id)model hasBackground:(BOOL)hasBackground {
+    %orig;
+    gDKChatBubbleDiagShareFireCount++;
+    UIView *shareSelf = (UIView *)self;
+    if (!gDKChatBubbleShareViews) gDKChatBubbleShareViews = [NSHashTable weakObjectsHashTable];
+    if (shareSelf) [gDKChatBubbleShareViews addObject:shareSelf];
+    DKChatBubbleShareSync(shareSelf);
+}
+- (void)setFrame:(CGRect)frame {
+    %orig;
+    gDKChatBubbleDiagShareFireCount++;
+    DKChatBubbleShareSync((UIView *)self);
+}
+- (void)layoutSubviews {
+    %orig;
+    DKChatBubbleShareSync((UIView *)self);
+}
+%end
+%end
+
 %ctor {
     gDKChatBubbleViews = [NSHashTable weakObjectsHashTable];
     DKSettingsRegister(DKKeyChatBubbleGlass, ^AWESettingItemModel *{
@@ -339,10 +414,13 @@ static NSString *DKChatBubbleDiagReport(void) {
     });
     gDKChatBubbleDiagClassFound = (NSClassFromString(@"AWEIMChatCellContentBackgroundPresenter") != nil);
     gDKChatBubbleDiagGradientClassFound = (NSClassFromString(@"AWEIMMessageBubbleGradientView") != nil);
+    gDKChatBubbleDiagShareClassFound = (NSClassFromString(@"AWEIMCommentShareCommentBubleView") != nil);
     if (DKGlassOSAvailable()) {
         %init(DKChatBubbleHooks,
             DKChatBubbleBackgroundPresenter = NSClassFromString(@"AWEIMChatCellContentBackgroundPresenter"));
         %init(DKChatBubbleGradientHooks,
             DKChatBubbleGradientView = NSClassFromString(@"AWEIMMessageBubbleGradientView"));
+        %init(DKChatBubbleShareHooks,
+            DKChatBubbleShareView = NSClassFromString(@"AWEIMCommentShareCommentBubleView"));
     }
 }
