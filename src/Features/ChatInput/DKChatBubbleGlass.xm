@@ -33,6 +33,7 @@
 static NSHashTable *gDKChatBubbleViews;
 static NSHashTable *gDKChatBubbleShareViews;
 static NSHashTable *gDKChatBubbleCardViews;
+static NSHashTable *gDKChatBubbleAudioViews;
 
 // 诊断状态：只记录、不改变同步逻辑；导出时随诊断包一起发出来。
 static BOOL gDKChatBubbleDiagClassFound;
@@ -44,6 +45,8 @@ static NSUInteger gDKChatBubbleDiagShareFireCount;
 static NSString *gDKChatBubbleDiagShareLastReason;
 static NSUInteger gDKChatBubbleDiagCardFireCount;
 static NSString *gDKChatBubbleDiagCardLastReason;
+static NSUInteger gDKChatBubbleDiagAudioFireCount;
+static NSString *gDKChatBubbleDiagAudioLastReason;
 static NSString *gDKChatBubbleDiagLastReason;
 static NSString *gDKChatBubbleDiagLastViewClass;
 
@@ -169,16 +172,68 @@ static UIVisualEffectView *DKChatBubblePlaceGlassOnce(DKChatGlassStore *store, U
     return glass;
 }
 
-// 聊天文字改色要覆盖的标签：消息文字（IESIMTextKitLabel）+ 容器里的普通 UILabel
-// （语音时长、转写文字、引用区文字都属这类；时间戳在容器外，不受影响）。
+// 聊天文字改色要覆盖的标签：消息文字（IESIMTextKitLabel）+ 容器里的普通 UILabel（引用区文字等；时间戳在容器外，不受影响）。
 // 只在渐变气泡分支用：渐变视图在场即是真消息气泡，非气泡分支保持只找消息文字，避免改到系统提示类标签。
+// 语音条子树跳过：时长、图标、波纹由语音同步单独负责，避免两个仓库同时记同一视图。
 static void DKChatBubbleCollectLabels(UIView *view, NSInteger depth, NSMutableArray *out) {
     if (!view || depth <= 0 || !out) return;
+    Class audioClass = NSClassFromString(@"AWEIMAudioContentView");
+    if (audioClass && [view isKindOfClass:audioClass]) return;
     Class textKitClass = NSClassFromString(@"IESIMTextKitLabel");
     if ((textKitClass && [view isKindOfClass:textKitClass]) || [view isKindOfClass:UILabel.class]) {
         [out addObject:view];
     } else {
         for (UIView *sub in view.subviews) DKChatBubbleCollectLabels(sub, depth - 1, out);
+    }
+}
+
+// 语音条内部元素：时长与转写是 UILabel，播放图标是 UIImageView，波纹是 AWEIMShapeView（CAShapeLayer）。
+static void DKChatBubbleCollectVoiceElements(UIView *view, NSInteger depth, NSMutableArray *labels,
+                                             NSMutableArray *images, NSMutableArray *shapes) {
+    if (!view || depth <= 0) return;
+    if ([view isKindOfClass:UILabel.class]) {
+        if (labels) [labels addObject:view];
+    } else if ([view isKindOfClass:UIImageView.class]) {
+        if (images) [images addObject:view];
+    } else {
+        Class shapeClass = NSClassFromString(@"AWEIMShapeView");
+        if (shapeClass && [view isKindOfClass:shapeClass] && shapes) [shapes addObject:view];
+    }
+    for (UIView *sub in view.subviews) DKChatBubbleCollectVoiceElements(sub, depth - 1, labels, images, shapes);
+}
+
+// 语音条同步：播放图标与波纹不是文字，文字改色动不到它们；这里把它们也接进文字色跟随，
+// 图标转模板图着色、波纹填充与描边都按该侧文字色。纯语音条、带文字语音条、引用里的语音条都走这里，
+// 不依赖气泡容器结构；开关关掉或复用时仓库逐项还原。
+static void DKChatBubbleAudioSync(UIView *audioView) {
+    if (@available(iOS 26.0, *)) {
+        if (!audioView) { gDKChatBubbleDiagAudioLastReason = @"nil-view"; return; }
+        if (CGRectIsEmpty(audioView.bounds)) { gDKChatBubbleDiagAudioLastReason = @"empty-bounds"; return; }
+        if (!DKChatBubbleIsChatView(audioView)) { gDKChatBubbleDiagAudioLastReason = @"not-chat-view"; return; }
+        UIColor *textColor = DKChatBubbleTextColorForSide(audioView);
+        if (!textColor) {
+            [DKChatGlassStore removeStoreForOwner:audioView];
+            gDKChatBubbleDiagAudioLastReason = @"text-off";
+            return;
+        }
+        DKChatGlassStore *store = [DKChatGlassStore storeForOwner:audioView create:YES];
+        if (!store || store.syncing) { gDKChatBubbleDiagAudioLastReason = @"no-store-or-syncing"; return; }
+        [store beginWithClear:DKPrefBool(DKKeyChatInputGlassClear) style:audioView.traitCollection.userInterfaceStyle];
+        NSMutableArray *labels = [NSMutableArray array];
+        NSMutableArray *images = [NSMutableArray array];
+        NSMutableArray *shapes = [NSMutableArray array];
+        DKChatBubbleCollectVoiceElements(audioView, 4, labels, images, shapes);
+        for (id label in labels) [store setTextColor:textColor forLabel:label];
+        for (UIImageView *imageView in images) [store setIconTemplateTint:textColor forImageView:imageView];
+        for (UIView *shapeView in shapes) {
+            if ([shapeView.layer isKindOfClass:CAShapeLayer.class]) {
+                [store setShapeColor:textColor forShapeLayer:(CAShapeLayer *)shapeView.layer];
+            }
+        }
+        [store end];
+        gDKChatBubbleDiagAudioLastReason = @"audio-ok";
+    } else {
+        gDKChatBubbleDiagAudioLastReason = @"not-ios26";
     }
 }
 
@@ -200,7 +255,7 @@ static void DKChatBubbleSync(UIView *view) {
             BOOL imageBubble = [userBubble isKindOfClass:UIImageView.class] && !userBubble.hidden && userBubble.image;
             BOOL glassOn = DKPrefBool(DKKeyChatBubbleGlass);
             // 文字色与玻璃开关无关，独立生效；同一会话里做，关玻璃时文字色不被连带清掉。
-            // 渐变气泡必是真消息气泡：除消息文字外，容器里的普通 UILabel（语音时长、转写、引用区文字）也一起换色。
+            // 渐变气泡必是真消息气泡：除消息文字外，容器里的普通 UILabel（引用区文字等）也一起换色；语音条内部由语音同步负责。
             NSMutableArray *labels = [NSMutableArray array];
             DKChatBubbleCollectLabels(container, 4, labels);
             UIColor *textColor = labels.count ? DKChatBubbleTextColorForSide(container) : nil;
@@ -348,6 +403,7 @@ static void DKChatBubbleRefresh(void) {
     for (UIView *view in gDKChatBubbleViews.allObjects) DKChatBubbleSync(view);
     for (UIView *view in gDKChatBubbleShareViews.allObjects) DKChatBubbleShareSync(view);
     for (UIView *view in gDKChatBubbleCardViews.allObjects) DKChatBubbleCardSync(view);
+    for (UIView *view in gDKChatBubbleAudioViews.allObjects) DKChatBubbleAudioSync(view);
 }
 
 // 诊断报告：点「导出诊断日志」那一刻现算，不读缓存，导出的包里 probe/bubble-diagnostics.txt 就是它。
@@ -381,6 +437,10 @@ static NSString *DKChatBubbleDiagReport(void) {
      (unsigned long)gDKChatBubbleDiagCardFireCount,
      gDKChatBubbleDiagCardLastReason ?: @"（尚未同步）",
      (unsigned long)gDKChatBubbleCardViews.allObjects.count];
+    [report appendFormat:@"语音条触发次数：%lu；上次语音同步：%@；已跟踪语音条：%lu 个\n",
+     (unsigned long)gDKChatBubbleDiagAudioFireCount,
+     gDKChatBubbleDiagAudioLastReason ?: @"（尚未同步）",
+     (unsigned long)gDKChatBubbleAudioViews.allObjects.count];
     [report appendFormat:@"已跟踪气泡视图：%lu 个\n", (unsigned long)gDKChatBubbleViews.allObjects.count];
     [report appendFormat:@"上次同步结果：%@\n", gDKChatBubbleDiagLastReason ?: @"（尚未同步）"];
     [report appendFormat:@"上次同步视图类型：%@\n", gDKChatBubbleDiagLastViewClass ?: @"（无）"];
@@ -630,9 +690,29 @@ static NSString *DKChatBubbleDiagReport(void) {
 %end
 %end
 
+// 语音条直挂：图标与波纹不是文字，文字改色动不到它们；在此单独把语音条内部接进文字色跟随。
+%group DKChatBubbleAudioHooks
+%hook DKChatBubbleAudioView
+- (void)didMoveToSuperview {
+    %orig;
+    UIView *audioSelf = (UIView *)self;
+    if (!audioSelf.superview) return;
+    gDKChatBubbleDiagAudioFireCount++;
+    if (!gDKChatBubbleAudioViews) gDKChatBubbleAudioViews = [NSHashTable weakObjectsHashTable];
+    [gDKChatBubbleAudioViews addObject:audioSelf];
+    DKChatBubbleAudioSync(audioSelf);
+}
+- (void)layoutSubviews {
+    %orig;
+    DKChatBubbleAudioSync((UIView *)self);
+}
+%end
+%end
+
 %ctor {
     gDKChatBubbleViews = [NSHashTable weakObjectsHashTable];
     gDKChatBubbleCardViews = [NSHashTable weakObjectsHashTable];
+    gDKChatBubbleAudioViews = [NSHashTable weakObjectsHashTable];
     DKSettingsRegister(DKKeyChatBubbleGlass, ^AWESettingItemModel *{
         AWESettingItemModel *item = DKMakeSwitch(DKKeyChatBubbleGlass, @"液态气泡",
             @"消息文字气泡改用液态玻璃材质；图片气泡与无底色内容保持原生。需 iOS 26。");
@@ -692,5 +772,7 @@ static NSString *DKChatBubbleDiagReport(void) {
             DKChatBubbleCardQuoteImage = NSClassFromString(@"AWEIMQuoteImageContentView"));
         %init(DKChatBubbleCardSwiftQuoteHooks,
             DKChatBubbleCardSwiftQuote = NSClassFromString(@"_TtC13AWEFormatImpl16MessageQuoteView"));
+        %init(DKChatBubbleAudioHooks,
+            DKChatBubbleAudioView = NSClassFromString(@"AWEIMAudioContentView"));
     }
 }

@@ -55,6 +55,14 @@ API_AVAILABLE(ios(26.0))
 /// 与无前景色区间，@、链接等异色不动。视图复用给了新消息时不写回旧文本，只丢掉记录。
 - (void)setTextColor:(UIColor *)color forLabel:(id)label;
 
+/// 给语音播放图标换色（记下换色前的图片与 tint）；图片转模板图后按指定色着色，下一轮未声明或关闭时恢复原图与 tint。
+/// 宿主中途换了图（播放/暂停切换）时不再写回旧图，只恢复 tint，避免把旧状态盖到新状态上。
+- (void)setIconTemplateTint:(UIColor *)color forImageView:(UIImageView *)imageView;
+
+/// 给形状图层的填充与描边换色（记下换色前的两色）；下一轮未声明或关闭时，若当前色仍是我们换上的色则恢复原文，
+/// 宿主中途改了色则不动宿主的值。
+- (void)setShapeColor:(UIColor *)color forShapeLayer:(CAShapeLayer *)layer;
+
 /// 该视图的底色是否已由本仓库接管。
 - (BOOL)tracksBackingOfView:(UIView *)view;
 

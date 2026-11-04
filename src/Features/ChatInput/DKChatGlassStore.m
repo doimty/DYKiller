@@ -28,6 +28,23 @@ static char kDKChatGlassStoreKey;
 @implementation DKChatGlassLayerBacking
 @end
 
+@interface DKChatGlassShapeColorBacking : NSObject
+@property (nonatomic, weak) CAShapeLayer *layer;
+@property (nonatomic, strong) UIColor *fillColor;
+@property (nonatomic, strong) UIColor *strokeColor;
+@property (nonatomic, strong) UIColor *setColor;
+@end
+@implementation DKChatGlassShapeColorBacking
+@end
+
+@interface DKChatGlassImageBacking : NSObject
+@property (nonatomic, weak) UIImageView *imageView;
+@property (nonatomic, strong) UIImage *image;
+@property (nonatomic, strong) UIColor *tintColor;
+@end
+@implementation DKChatGlassImageBacking
+@end
+
 @interface DKChatGlassShadowBacking : NSObject
 @property (nonatomic, weak) CALayer *layer;
 @property (nonatomic) float opacity;
@@ -138,6 +155,8 @@ static BOOL DKChatRectIsFinite(CGRect rect) {
     NSMutableArray<DKChatGlassMask *> *_masks;
     NSMutableArray<DKChatGlassHiddenBacking *> *_hiddenBackings;
     NSMutableArray<DKChatGlassTextBacking *> *_textBackings;
+    NSMutableArray<DKChatGlassShapeColorBacking *> *_shapeColorBackings;
+    NSMutableArray<DKChatGlassImageBacking *> *_imageBackings;
     NSMutableSet *_wanted;
     BOOL _clear;
     UIUserInterfaceStyle _style;
@@ -170,6 +189,8 @@ static BOOL DKChatRectIsFinite(CGRect rect) {
         _masks = [NSMutableArray array];
         _hiddenBackings = [NSMutableArray array];
         _textBackings = [NSMutableArray array];
+        _shapeColorBackings = [NSMutableArray array];
+        _imageBackings = [NSMutableArray array];
         _wanted = [NSMutableSet set];
     }
     return self;
@@ -229,6 +250,32 @@ static BOOL DKChatRectIsFinite(CGRect rect) {
         if ([_wanted containsObject:backing]) continue;
         [self restoreBacking:backing];
         [_backings removeObject:backing];
+    }
+    for (DKChatGlassShapeColorBacking *backing in _shapeColorBackings.copy) {
+        if ([_wanted containsObject:backing]) continue;
+        CAShapeLayer *layer = backing.layer;
+        if (layer) {
+            // 只有当前色仍是我们换上的色时才写回原文；宿主中途改了色则不动宿主的值。
+            if (!backing.setColor || (layer.fillColor && CGColorEqualToColor(layer.fillColor, backing.setColor.CGColor))) {
+                layer.fillColor = backing.fillColor ? backing.fillColor.CGColor : NULL;
+            }
+            if (!backing.setColor || (layer.strokeColor && CGColorEqualToColor(layer.strokeColor, backing.setColor.CGColor))) {
+                layer.strokeColor = backing.strokeColor ? backing.strokeColor.CGColor : NULL;
+            }
+        }
+        [_shapeColorBackings removeObject:backing];
+    }
+    for (DKChatGlassImageBacking *backing in _imageBackings.copy) {
+        if ([_wanted containsObject:backing]) continue;
+        UIImageView *imageView = backing.imageView;
+        if (imageView) {
+            // 只有当前图仍是我们转的模板图时才写回原图；宿主中途换了图（播放/暂停切换）则只恢复 tint。
+            if (!imageView.image || imageView.image.renderingMode == UIImageRenderingModeAlwaysTemplate) {
+                imageView.image = backing.image;
+            }
+            imageView.tintColor = backing.tintColor;
+        }
+        [_imageBackings removeObject:backing];
     }
     [_wanted removeAllObjects];
     [CATransaction commit];
@@ -304,6 +351,42 @@ static BOOL DKChatRectIsFinite(CGRect rect) {
     if (recolored && ![current isEqualToAttributedString:recolored]) {
         [label setAttributedText:recolored];
     }
+}
+
+- (void)setIconTemplateTint:(UIColor *)color forImageView:(UIImageView *)imageView {
+    if (!imageView || !color) return;
+    DKChatGlassImageBacking *backing = nil;
+    for (DKChatGlassImageBacking *item in _imageBackings) if (item.imageView == imageView) { backing = item; break; }
+    if (!backing) {
+        backing = [DKChatGlassImageBacking new];
+        backing.imageView = imageView;
+        backing.image = imageView.image;
+        backing.tintColor = imageView.tintColor;
+        [_imageBackings addObject:backing];
+    }
+    [_wanted addObject:backing];
+    UIImage *image = imageView.image;
+    if (image && image.renderingMode != UIImageRenderingModeAlwaysTemplate) {
+        imageView.image = [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    }
+    imageView.tintColor = color;
+}
+
+- (void)setShapeColor:(UIColor *)color forShapeLayer:(CAShapeLayer *)layer {
+    if (!layer || !color) return;
+    DKChatGlassShapeColorBacking *backing = nil;
+    for (DKChatGlassShapeColorBacking *item in _shapeColorBackings) if (item.layer == layer) { backing = item; break; }
+    if (!backing) {
+        backing = [DKChatGlassShapeColorBacking new];
+        backing.layer = layer;
+        backing.fillColor = layer.fillColor ? [UIColor colorWithCGColor:layer.fillColor] : nil;
+        backing.strokeColor = layer.strokeColor ? [UIColor colorWithCGColor:layer.strokeColor] : nil;
+        [_shapeColorBackings addObject:backing];
+    }
+    backing.setColor = color;
+    [_wanted addObject:backing];
+    layer.fillColor = color.CGColor;
+    layer.strokeColor = color.CGColor;
 }
 
 - (DKChatGlassBacking *)backingOfView:(UIView *)view {
