@@ -377,6 +377,8 @@ static NSString *const DKKeyChatBubbleTextColorIncoming = @"DYKillerChatBubbleTe
 static NSString *const DKKeyChatBubbleTextColorOutgoing = @"DYKillerChatBubbleTextColorOutgoing";
 // 消息时间隐藏：独立开关，不依赖液态玻璃；只藏消息 Cell 内容视图下的时:分:秒标签。
 static NSString *const DKKeyChatHideMessageTime         = @"DYKillerChatHideMessageTime";
+// 表情包液态：独立开关；只对没有文字的表情包、贴纸消息生效，带文字的图片气泡（自定义图片底）仍保持原生。
+static NSString *const DKKeyChatStickerGlass            = @"DYKillerChatStickerGlass";
 static NSString *const DKKeyChatRemoveBack              = @"DYKillerChatRemoveBack";
 static NSString *const DKKeyChatRemoveUnread            = @"DYKillerChatRemoveUnread";
 static NSString *const DKKeyChatRemoveOnline            = @"DYKillerChatRemoveOnline";
