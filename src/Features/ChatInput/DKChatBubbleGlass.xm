@@ -1112,7 +1112,6 @@ static NSString *DKChatBubbleDiagReport(void) {
 }
 %end
 %end
-%end
 
 %ctor {
     gDKChatBubbleViews = [NSHashTable weakObjectsHashTable];
