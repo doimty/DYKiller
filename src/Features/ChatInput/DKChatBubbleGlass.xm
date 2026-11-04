@@ -383,6 +383,64 @@ static void DKChatBubbleShareSync(UIView *bubbleView) {
 // 独立卡片通用同步：卡片类族（回复引用、引用媒体、底部引用等）不依赖各自的业务方法，
 // 只清卡片自身与内层不透明底色、玻璃放父容器第 0 层；类不存在时对应 hook 组不生效，调用不到这里。
 // 视频分享卡已由 presenter 路覆盖，不在类族里，避免同一容器叠两层玻璃。
+// 消息时间隐藏：时间戳是 Cell 内容视图下的直属 UILabel（时:分:秒），不在气泡容器里，气泡同步碰不到它；
+// 在 Cell 布局时按开关藏/放，只动时间格式的标签，日期类与卡片内文字不在此列。被藏过的标签记在 Cell 身上，
+// 开关关掉时只恢复这些，避免把宿主自己藏起来的时间又翻出来。
+static char kDKChatTimeHideKey;
+static BOOL DKChatTimeHideIsTimeText(NSString *text) {
+    if (!text || text.length == 0) return NO;
+    NSArray *parts = [text componentsSeparatedByString:@":"];
+    if (parts.count != 2 && parts.count != 3) return NO;
+    for (NSInteger i = 0; i < parts.count; i++) {
+        NSString *p = parts[i];
+        if (p.length == 0) return NO;
+        if (i == 0 && p.length > 2) return NO;
+        if (i > 0 && p.length != 2) return NO;
+        for (NSUInteger j = 0; j < p.length; j++) {
+            unichar c = [p characterAtIndex:j];
+            if (c < '0' || c > '9') return NO;
+        }
+    }
+    return YES;
+}
+static void DKChatTimeHideApply(UIView *cellView) {
+    if (!cellView || ![cellView isKindOfClass:UITableViewCell.class]) return;
+    UIView *contentView = ((UITableViewCell *)cellView).contentView;
+    if (!contentView) return;
+    NSHashTable *hidden = objc_getAssociatedObject(cellView, &kDKChatTimeHideKey);
+    if (!hidden) {
+        hidden = [NSHashTable weakObjectsHashTable];
+        objc_setAssociatedObject(cellView, &kDKChatTimeHideKey, hidden, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (DKPrefBool(DKKeyChatHideMessageTime)) {
+        for (UIView *sub in contentView.subviews) {
+            if (![sub isKindOfClass:UILabel.class]) continue;
+            NSString *text = ((UILabel *)sub).text;
+            if (text && DKChatTimeHideIsTimeText(text)) {
+                sub.hidden = YES;
+                [hidden addObject:sub];
+            }
+        }
+    } else {
+        for (UIView *sub in hidden.allObjects) sub.hidden = NO;
+        [hidden removeAllObjects];
+    }
+}
+static void DKChatTimeHideRefreshVisible(void) {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ DKChatTimeHideRefreshVisible(); });
+        return;
+    }
+    NSMutableArray *stack = [NSMutableArray array];
+    for (UIWindow *w in UIApplication.sharedApplication.windows) [stack addObject:w];
+    Class cellClass = NSClassFromString(@"AWEIMReusableCommonCell");
+    while (stack.count) {
+        UIView *v = stack.lastObject; [stack removeLastObject];
+        if (cellClass && [v isKindOfClass:cellClass]) { [v setNeedsLayout]; [v layoutIfNeeded]; }
+        for (UIView *s in v.subviews) [stack addObject:s];
+    }
+}
+
 static void DKChatBubbleCardSync(UIView *cardView) {
     if (@available(iOS 26.0, *)) {
         if (!cardView) { gDKChatBubbleDiagCardLastReason = @"nil-view"; return; }
@@ -889,6 +947,62 @@ static NSString *DKChatBubbleDiagReport(void) {
 %end
 %end
 
+// 悬浮共用 Cell：与 GeneralCell 同族但类名不同，之前只接了 GeneralCell；共用 Cell 在显示后还会按内容再展宽，
+// 展宽不经过已接的钩子，玻璃就停在旧宽度上（300pt 对 424pt）。按提示条同款接上，尺寸变化时玻璃跟着走。
+%group DKChatBubbleCardCommunalHooks
+%hook DKChatBubbleCardCommunal
+- (void)didMoveToSuperview {
+    %orig;
+    UIView *cardSelf = (UIView *)self;
+    if (!cardSelf.superview) {
+        [DKChatGlassStore removeStoreForOwner:cardSelf];
+        return;
+    }
+    gDKChatBubbleDiagCardFireCount++;
+    if (!gDKChatBubbleCardViews) gDKChatBubbleCardViews = [NSHashTable weakObjectsHashTable];
+    [gDKChatBubbleCardViews addObject:cardSelf];
+    DKChatBubbleCardSync(cardSelf);
+}
+- (void)didMoveToWindow {
+    %orig;
+    UIView *cardSelf = (UIView *)self;
+    if (!cardSelf.window) {
+        [DKChatGlassStore removeStoreForOwner:cardSelf];
+        return;
+    }
+    DKChatBubbleCardSync(cardSelf);
+}
+- (void)setFrame:(CGRect)frame {
+    %orig;
+    gDKChatBubbleDiagCardFireCount++;
+    DKChatBubbleCardSync((UIView *)self);
+}
+- (void)layoutSubviews {
+    %orig;
+    DKChatBubbleCardSync((UIView *)self);
+}
+%end
+%end
+
+%group DKChatBubbleCardCommunalThemeHooks
+%hook DKChatBubbleCardCommunalTheme
+- (void)iesim_themeReload {
+    %orig;
+    DKChatBubbleCardSync((UIView *)self);
+}
+%end
+%end
+
+// 消息时间隐藏：Cell 布局时按开关藏/放时间标签。
+%group DKChatTimeHideHooks
+%hook DKChatTimeHideCell
+- (void)layoutSubviews {
+    %orig;
+    DKChatTimeHideApply((UIView *)self);
+}
+%end
+%end
+
 // 语音条直挂：图标与波纹不是文字，文字改色动不到它们；在此单独把语音条内部接进文字色跟随。
 %group DKChatBubbleAudioHooks
 %hook DKChatBubbleAudioView
@@ -939,6 +1053,13 @@ static NSString *DKChatBubbleDiagReport(void) {
         DKSettingsOnChange(DKSettingsWithoutBackup(item), ^{ DKChatBubbleRefresh(); });
         return item;
     });
+    // 消息时间隐藏：独立开关，不依赖液态玻璃；切换时把当前可见的 Cell 重新布局一次，立即生效。
+    DKSettingsRegister(DKKeyChatHideMessageTime, ^AWESettingItemModel *{
+        AWESettingItemModel *item = DKMakeSwitch(DKKeyChatHideMessageTime, @"隐藏消息时间",
+            @"隐藏每条消息旁边的原生时间（如 20:19:59），只影响消息 Cell 内容视图下的时间标签，日期与卡片内文字不动。关闭后恢复显示。");
+        DKSettingsOnChange(item, ^{ DKChatTimeHideRefreshVisible(); });
+        return item;
+    });
     DKSettingsRegister(DKKeyDiagExport, ^AWESettingItemModel *{
         AWESettingItemModel *item = DKMakeAction(DKKeyDiagExport, @"导出诊断日志",
             @"应用版本、气泡 hook 状态与当前页面快照，打包成 zip 分享。",
@@ -979,6 +1100,10 @@ static NSString *DKChatBubbleDiagReport(void) {
             DKChatBubbleCardMediaQuote = NSClassFromString(@"LSIMMessageReplyReferenceMediaContentView"));
         %init(DKChatBubbleCardTopTipHooks,
             DKChatBubbleCardTopTip = NSClassFromString(@"IESIMConversationSwiftImpl.IESIMMultiTopFloatingTipsCollectionViewGeneralCell"));
+        %init(DKChatBubbleCardCommunalHooks,
+            DKChatBubbleCardCommunal = NSClassFromString(@"IESIMConversationSwiftImpl.IESIMMultiTopFloatingTipsCollectionViewCommunalCell"));
+        %init(DKChatTimeHideHooks,
+            DKChatTimeHideCell = NSClassFromString(@"AWEIMReusableCommonCell"));
         // 主题重载与数据下发这两组只在方法确实存在时挂：40.7.0 与 40.9.0 的方法集未必一致，
         // 对不存在的方法挂钩子没有意义；方法不存在时整组静默不生效，不影响已有的布局钩子。
         Class topTipClass = NSClassFromString(@"IESIMConversationSwiftImpl.IESIMMultiTopFloatingTipsCollectionViewGeneralCell");
@@ -990,6 +1115,11 @@ static NSString *DKChatBubbleDiagReport(void) {
         if (topTipDisplayClass && class_getInstanceMethod(topTipDisplayClass, @selector(collectionView:willDisplayCell:forItemAtIndexPath:))) {
             %init(DKChatBubbleTopTipDisplayHooks,
                 DKChatBubbleTopTipDisplay = topTipDisplayClass);
+        }
+        Class communalCellClass = NSClassFromString(@"IESIMConversationSwiftImpl.IESIMMultiTopFloatingTipsCollectionViewCommunalCell");
+        if (communalCellClass && class_getInstanceMethod(communalCellClass, @selector(iesim_themeReload))) {
+            %init(DKChatBubbleCardCommunalThemeHooks,
+                DKChatBubbleCardCommunalTheme = communalCellClass);
         }
         Class communalClass = NSClassFromString(@"AWEIMAntiFraudRiskTopNoticeTipComponent");
         if (communalClass && class_getInstanceMethod(communalClass, @selector(p_publishCommunalTipWithModel:cid:interveneLogID:))) {

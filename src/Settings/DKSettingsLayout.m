@@ -402,6 +402,7 @@ static NSArray<DKSettingsSection *> *DKBuildMain(void) {
             DKRow(DKKeyChatBubbleTextColorEnabled, @"ic_msg_outlined_20"),
             DKRow(DKKeyChatBubbleTextColorIncoming, @"ic_pensketch_outlined_20"),
             DKRow(DKKeyChatBubbleTextColorOutgoing, @"ic_pensketch_outlined_20"),
+            DKRow(DKKeyChatHideMessageTime, @"ic_msg_outlined_20"),
             DKNotedPage(@"聊天页顶栏自定义", @"ic_rectangleportraitmagic_outlined_20", DKKeyChatTopCustomPage,
                         @"调整聊天页顶栏的模糊效果与头像信息排列，需先开启「聊天页液态玻璃」。", @[
                 DKSection(@"模糊", @[
