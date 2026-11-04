@@ -154,15 +154,21 @@ static void DKChatBubbleClearOpaqueBackings(DKChatGlassStore *store, UIView *roo
 }
 
 // 同一容器里已有玻璃时不再叠一层：是自己槽位的玻璃就走正常流程（进本轮保留集并刷新 frame），
-// 是别路的玻璃就复用它、只刷新 frame；都没有才新放一层。
+// 是别路的玻璃、且与本轮要盖的区域基本重合（同一块地方两条路都盖），就复用它、只刷新 frame；
+// 是别路的玻璃但区域不重合（同一容器里多行各有各的玻璃），不动它，另放一层；都没有才新放一层。
 static UIVisualEffectView *DKChatBubblePlaceGlassOnce(DKChatGlassStore *store, UIView *source, UIView *carrier,
                                                      CGRect frame, CGFloat radius) {
+    CGFloat area = CGRectGetWidth(frame) * CGRectGetHeight(frame);
     for (UIView *sub in carrier.subviews) {
         if ([sub isKindOfClass:DKGlassFlexView.class]) {
             DKGlassFlexView *flex = (DKGlassFlexView *)sub;
             if (flex.flexSourceView == source) break;
-            if (!CGRectEqualToRect(sub.frame, frame)) sub.frame = frame;
-            return (UIVisualEffectView *)sub;
+            CGRect inter = CGRectIntersection(sub.frame, frame);
+            CGFloat interArea = CGRectGetWidth(inter) * CGRectGetHeight(inter);
+            if (area > 0 && interArea > area * 0.5) {
+                if (!CGRectEqualToRect(sub.frame, frame)) sub.frame = frame;
+                return (UIVisualEffectView *)sub;
+            }
         }
     }
     UIVisualEffectView *glass = [store placeGlassFor:source in:carrier frame:frame
@@ -392,6 +398,21 @@ static void DKChatBubbleCardSync(UIView *cardView) {
         CGFloat radius = cardView.layer.cornerRadius > 0.0 ? cardView.layer.cornerRadius : 16.0;
         UIVisualEffectView *glass = DKChatBubblePlaceGlassOnce(store, cardView, container, cardView.frame, radius);
         gDKChatBubbleDiagCardLastReason = glass ? @"card-ok" : @"glass-nil";
+        // 引用行合并：引用视图若挂在气泡容器外的独立行里（气泡容器的兄弟行），光给引用视图盖玻璃不够，
+        // 那一行本身还是一块；把这一行也清底色+盖玻璃，引用才算并进液态气泡。
+        // 只认同时满足两点的父容器：子树里没有渐变视图（不是气泡容器），宽度明显小于 Cell（不是 Cell 级容器）。
+        if (container.superview && !DKChatBubbleFindGradient(container, 4)) {
+            Class cellClass = NSClassFromString(@"AWEIMReusableCommonCell");
+            UIView *cell = container;
+            for (NSInteger i = 0; i < 8 && cell && !(cellClass && [cell isKindOfClass:cellClass]); i++) cell = cell.superview;
+            CGFloat cellWidth = cell ? CGRectGetWidth(cell.bounds) : 0;
+            if (cellWidth <= 0 || CGRectGetWidth(container.bounds) < cellWidth * 0.9) {
+                [store clearBackingOfView:container];
+                [store clearShadowOfView:container];
+                CGFloat rowRadius = container.layer.cornerRadius > 0.0 ? container.layer.cornerRadius : 12.0;
+                DKChatBubblePlaceGlassOnce(store, container, container.superview, container.frame, rowRadius);
+            }
+        }
         [store end];
     } else {
         gDKChatBubbleDiagCardLastReason = @"not-ios26";
