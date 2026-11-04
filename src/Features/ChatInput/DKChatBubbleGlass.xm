@@ -215,13 +215,13 @@ static void DKChatBubbleShareSync(UIView *bubbleView) {
     if (@available(iOS 26.0, *)) {
         if (!bubbleView) { gDKChatBubbleDiagShareLastReason = @"nil-view"; return; }
         if (CGRectIsEmpty(bubbleView.bounds)) { gDKChatBubbleDiagShareLastReason = @"empty-bounds"; return; }
-        id bubble = bubbleView;
+        AWEIMCommentShareCommentBubleView *bubble = (AWEIMCommentShareCommentBubleView *)bubbleView;
         UIView *bgView = nil;
-        if ([bubble respondsToSelector:@selector(bubleBgView)]) bgView = [bubble bubleBgView];
+        if ([bubble respondsToSelector:@selector(bubleBgView)]) bgView = bubble.bubleBgView;
         if (!bgView) { gDKChatBubbleDiagShareLastReason = @"share-no-bgview"; return; }
         if (!bgView.superview) { gDKChatBubbleDiagShareLastReason = @"share-no-container"; return; }
         BOOL hasBackground = YES;
-        if ([bubble respondsToSelector:@selector(hasBackground)]) hasBackground = [bubble hasBackground];
+        if ([bubble respondsToSelector:@selector(hasBackground)]) hasBackground = bubble.hasBackground;
         if (!DKPrefBool(DKKeyChatBubbleGlass) || !hasBackground) {
             [DKChatGlassStore removeStoreForOwner:bgView];
             gDKChatBubbleDiagShareLastReason = !DKPrefBool(DKKeyChatBubbleGlass) ? @"pref-off" : @"share-no-background";

@@ -1124,6 +1124,11 @@
 @property (nonatomic, strong) UIView *gradientView;
 @property (nonatomic, strong) UIImageView *userBubbleView;
 @end
+// 分享评论引用卡片：底色在 bubleBgView 上；hasBackground 为否则无底色，玻璃跳过。
+@interface AWEIMCommentShareCommentBubleView : UIView
+@property (nonatomic, strong) UIView *bubleBgView;
+@property (nonatomic) BOOL hasBackground;
+@end
 
 #pragma mark - 个人主页功能组用到的类
 
