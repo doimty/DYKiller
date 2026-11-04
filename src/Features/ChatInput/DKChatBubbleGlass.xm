@@ -29,6 +29,7 @@
 #import "DKUtils.h"
 #import "DouyinHeaders.h"
 #import <UIKit/UIKit.h>
+#import <objc/runtime.h>
 
 static NSHashTable *gDKChatBubbleViews;
 static NSHashTable *gDKChatBubbleShareViews;
@@ -421,8 +422,10 @@ static void DKChatBubbleCardSync(UIView *cardView) {
                 DKChatBubblePlaceGlassOnce(store, container, container.superview, container.frame, rowRadius);
             }
         }
-        // 语音引用 pill：昵称与秒数原生是白字，玻璃化后底变亮，白字看不清；跟随该侧文字色，未设时默认黑字。
-        if ([cardView isKindOfClass:NSClassFromString(@"LSIMMessageReplyReferenceAudioContentView")]) {
+        // 引用 pill（语音/文字/媒体）：原生是白字，玻璃化后底变亮，白字看不清；跟随该侧文字色，未设时默认黑字。
+        if ([cardView isKindOfClass:NSClassFromString(@"LSIMMessageReplyReferenceAudioContentView")] ||
+            [cardView isKindOfClass:NSClassFromString(@"LSIMMessageReplyReferenceTextContentView")] ||
+            [cardView isKindOfClass:NSClassFromString(@"LSIMMessageReplyReferenceMediaContentView")]) {
             UIColor *pillColor = DKChatBubbleTextColorForSide(cardView);
             if (!pillColor) pillColor = UIColor.blackColor;
             NSMutableArray *pillLabels = [NSMutableArray array];
@@ -738,6 +741,68 @@ static NSString *DKChatBubbleDiagReport(void) {
     [gDKChatBubbleCardViews addObject:cardSelf];
     DKChatBubbleCardSync(cardSelf);
 }
+- (void)didMoveToWindow {
+    %orig;
+    if (!((UIView *)self).window) return;
+    DKChatBubbleCardSync((UIView *)self);
+}
+- (void)setFrame:(CGRect)frame {
+    %orig;
+    gDKChatBubbleDiagCardFireCount++;
+    DKChatBubbleCardSync((UIView *)self);
+}
+- (void)layoutSubviews {
+    %orig;
+    DKChatBubbleCardSync((UIView *)self);
+}
+%end
+%end
+
+// 文字引用 pill 与媒体引用 pill：与语音引用 pill 同族，之前只接了语音一种；白字问题与语音 pill 相同，见卡片同步里的 pill 文字色分支。
+%group DKChatBubbleCardTextQuoteHooks
+%hook DKChatBubbleCardTextQuote
+- (void)didMoveToSuperview {
+    %orig;
+    UIView *cardSelf = (UIView *)self;
+    if (!cardSelf.superview) return;
+    gDKChatBubbleDiagCardFireCount++;
+    if (!gDKChatBubbleCardViews) gDKChatBubbleCardViews = [NSHashTable weakObjectsHashTable];
+    [gDKChatBubbleCardViews addObject:cardSelf];
+    DKChatBubbleCardSync(cardSelf);
+}
+- (void)didMoveToWindow {
+    %orig;
+    if (!((UIView *)self).window) return;
+    DKChatBubbleCardSync((UIView *)self);
+}
+- (void)setFrame:(CGRect)frame {
+    %orig;
+    gDKChatBubbleDiagCardFireCount++;
+    DKChatBubbleCardSync((UIView *)self);
+}
+- (void)layoutSubviews {
+    %orig;
+    DKChatBubbleCardSync((UIView *)self);
+}
+%end
+%end
+
+%group DKChatBubbleCardMediaQuoteHooks
+%hook DKChatBubbleCardMediaQuote
+- (void)didMoveToSuperview {
+    %orig;
+    UIView *cardSelf = (UIView *)self;
+    if (!cardSelf.superview) return;
+    gDKChatBubbleDiagCardFireCount++;
+    if (!gDKChatBubbleCardViews) gDKChatBubbleCardViews = [NSHashTable weakObjectsHashTable];
+    [gDKChatBubbleCardViews addObject:cardSelf];
+    DKChatBubbleCardSync(cardSelf);
+}
+- (void)didMoveToWindow {
+    %orig;
+    if (!((UIView *)self).window) return;
+    DKChatBubbleCardSync((UIView *)self);
+}
 - (void)setFrame:(CGRect)frame {
     %orig;
     gDKChatBubbleDiagCardFireCount++;
@@ -765,6 +830,15 @@ static NSString *DKChatBubbleDiagReport(void) {
     [gDKChatBubbleCardViews addObject:cardSelf];
     DKChatBubbleCardSync(cardSelf);
 }
+- (void)didMoveToWindow {
+    %orig;
+    UIView *cardSelf = (UIView *)self;
+    if (!cardSelf.window) {
+        [DKChatGlassStore removeStoreForOwner:cardSelf];
+        return;
+    }
+    DKChatBubbleCardSync(cardSelf);
+}
 - (void)setFrame:(CGRect)frame {
     %orig;
     gDKChatBubbleDiagCardFireCount++;
@@ -773,6 +847,28 @@ static NSString *DKChatBubbleDiagReport(void) {
 - (void)layoutSubviews {
     %orig;
     DKChatBubbleCardSync((UIView *)self);
+}
+%end
+%end
+
+// 提示条主题重载：宿主在 cell 出现后还可能重刷一次底色（主题应用），那次重刷不触发布局钩子，
+// 白底会在同步之后盖回来；主题重载后立刻再同步一次，把重刷的白底清掉。
+%group DKChatBubbleCardTopTipThemeHooks
+%hook DKChatBubbleCardTopTipTheme
+- (void)iesim_themeReload {
+    %orig;
+    DKChatBubbleCardSync((UIView *)self);
+}
+%end
+%end
+
+// 悬浮提示数据下发：提示内容到达后由组件发布给悬浮服务，服务随后把 cell 刷成白底，
+// 那次刷也不触发布局钩子；发布完成后把全部已追踪视图重同步一次，让提示条的白底被清掉。
+%group DKChatBubbleCommunalPublishHooks
+%hook DKChatBubbleCommunalPublish
+- (void)p_publishCommunalTipWithModel:(id)model cid:(id)cid interveneLogID:(id)logID {
+    %orig;
+    DKChatBubbleRefresh();
 }
 %end
 %end
@@ -861,8 +957,24 @@ static NSString *DKChatBubbleDiagReport(void) {
             DKChatBubbleCardSwiftQuote = NSClassFromString(@"_TtC13AWEFormatImpl16MessageQuoteView"));
         %init(DKChatBubbleCardVoiceQuoteHooks,
             DKChatBubbleCardVoiceQuote = NSClassFromString(@"LSIMMessageReplyReferenceAudioContentView"));
+        %init(DKChatBubbleCardTextQuoteHooks,
+            DKChatBubbleCardTextQuote = NSClassFromString(@"LSIMMessageReplyReferenceTextContentView"));
+        %init(DKChatBubbleCardMediaQuoteHooks,
+            DKChatBubbleCardMediaQuote = NSClassFromString(@"LSIMMessageReplyReferenceMediaContentView"));
         %init(DKChatBubbleCardTopTipHooks,
             DKChatBubbleCardTopTip = NSClassFromString(@"IESIMConversationSwiftImpl.IESIMMultiTopFloatingTipsCollectionViewGeneralCell"));
+        // 主题重载与数据下发这两组只在方法确实存在时挂：40.7.0 与 40.9.0 的方法集未必一致，
+        // 对不存在的方法挂钩子没有意义；方法不存在时整组静默不生效，不影响已有的布局钩子。
+        Class topTipClass = NSClassFromString(@"IESIMConversationSwiftImpl.IESIMMultiTopFloatingTipsCollectionViewGeneralCell");
+        if (topTipClass && class_getInstanceMethod(topTipClass, @selector(iesim_themeReload))) {
+            %init(DKChatBubbleCardTopTipThemeHooks,
+                DKChatBubbleCardTopTipTheme = topTipClass);
+        }
+        Class communalClass = NSClassFromString(@"AWEIMAntiFraudRiskTopNoticeTipComponent");
+        if (communalClass && class_getInstanceMethod(communalClass, @selector(p_publishCommunalTipWithModel:cid:interveneLogID:))) {
+            %init(DKChatBubbleCommunalPublishHooks,
+                DKChatBubbleCommunalPublish = communalClass);
+        }
         %init(DKChatBubbleAudioHooks,
             DKChatBubbleAudioView = NSClassFromString(@"AWEIMAudioContentView"));
     }
