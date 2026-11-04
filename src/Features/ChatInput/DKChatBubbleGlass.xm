@@ -862,6 +862,22 @@ static NSString *DKChatBubbleDiagReport(void) {
 %end
 %end
 
+// 提示条将要显示：悬浮容器在 cell 显示前一刻才做最后的配置（白底就是这时刷上去的），
+// 布局/进窗钩子都跑在它前面，所以白底总在同步之后盖回来；显示前一刻再同步一次，正好盖住这次配置。
+%group DKChatBubbleTopTipDisplayHooks
+%hook DKChatBubbleTopTipDisplay
+- (void)collectionView:(id)collectionView willDisplayCell:(id)cell forItemAtIndexPath:(id)indexPath {
+    %orig;
+    UIView *cellView = (UIView *)cell;
+    if (!cellView) return;
+    gDKChatBubbleDiagCardFireCount++;
+    if (!gDKChatBubbleCardViews) gDKChatBubbleCardViews = [NSHashTable weakObjectsHashTable];
+    [gDKChatBubbleCardViews addObject:cellView];
+    DKChatBubbleCardSync(cellView);
+}
+%end
+%end
+
 // 悬浮提示数据下发：提示内容到达后由组件发布给悬浮服务，服务随后把 cell 刷成白底，
 // 那次刷也不触发布局钩子；发布完成后把全部已追踪视图重同步一次，让提示条的白底被清掉。
 %group DKChatBubbleCommunalPublishHooks
@@ -969,6 +985,11 @@ static NSString *DKChatBubbleDiagReport(void) {
         if (topTipClass && class_getInstanceMethod(topTipClass, @selector(iesim_themeReload))) {
             %init(DKChatBubbleCardTopTipThemeHooks,
                 DKChatBubbleCardTopTipTheme = topTipClass);
+        }
+        Class topTipDisplayClass = NSClassFromString(@"IESIMConversationSwiftImpl.IESIMMultiTopFloatingTipsContainerViewController");
+        if (topTipDisplayClass && class_getInstanceMethod(topTipDisplayClass, @selector(collectionView:willDisplayCell:forItemAtIndexPath:))) {
+            %init(DKChatBubbleTopTipDisplayHooks,
+                DKChatBubbleTopTipDisplay = topTipDisplayClass);
         }
         Class communalClass = NSClassFromString(@"AWEIMAntiFraudRiskTopNoticeTipComponent");
         if (communalClass && class_getInstanceMethod(communalClass, @selector(p_publishCommunalTipWithModel:cid:interveneLogID:))) {
