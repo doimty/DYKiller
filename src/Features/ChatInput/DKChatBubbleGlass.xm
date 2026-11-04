@@ -5,8 +5,11 @@
 //  聊天消息液态气泡：消息内容背景（AWEIMChatCellContentBackgroundPresenter 管的那块底色）
 //  改用液态玻璃材质。图片气泡（UIImageView 自带气泡图）与无底色内容不做玻璃，只保留原生样子，
 //  避免玻璃盖住气泡图或给系统提示加一层多余材质。
-//  引用卡片（分享评论，AWEIMCommentShareCommentBubleView）不走上面两条路，单独挂它的
-//  bubleBgView：清底色、玻璃放父容器第 0 层，文字与视频缩略图不动；无底卡片跳过。
+//  不按类名猜：气泡容器里凡是带不透明底色、又不是图片/文字/视频载体的子视图（引用区内层、
+//  卡片内层等不管叫什么类），一律清底色+阴影，让容器玻璃透出来；开关关掉或视图复用时仓库逐项还原。
+//  独立卡片（分享评论卡及其类族）另有卡片同步：清卡片自身与内层底色、玻璃放父容器第 0 层，
+//  只在聊天视图里生效（按所属控制器判定，找不到控制器时放行）；类在当前抖音版本里不存在时该组不生效。
+//  玻璃材质档位跟随输入区玻璃的档位开关（DKKeyChatInputGlassClear）；同一容器里已有别路放的玻璃时不再叠一层。
 //  底色、圆角与玻璃槽位由挂在气泡视图上的 DKChatGlassStore 管理，关闭功能或视图复用时逐项还原。
 //  头文件证据（抖音 40.9.0 解密包，AwemeCore）：
 //   - AWEIMChatCellContentBackgroundPresenter -updateView:withContext:（v32@0:8@16@24），
@@ -16,6 +19,7 @@
 //
 
 #import "DKChatGlassStore.h"
+#import "DKGlassFlexView.h"
 #import "DKColorHex.h"
 #import "DKColorScheme.h"
 #import "DKDebugInspector.h"
@@ -28,6 +32,7 @@
 
 static NSHashTable *gDKChatBubbleViews;
 static NSHashTable *gDKChatBubbleShareViews;
+static NSHashTable *gDKChatBubbleCardViews;
 
 // 诊断状态：只记录、不改变同步逻辑；导出时随诊断包一起发出来。
 static BOOL gDKChatBubbleDiagClassFound;
@@ -37,6 +42,8 @@ static NSUInteger gDKChatBubbleDiagGradientFireCount;
 static BOOL gDKChatBubbleDiagShareClassFound;
 static NSUInteger gDKChatBubbleDiagShareFireCount;
 static NSString *gDKChatBubbleDiagShareLastReason;
+static NSUInteger gDKChatBubbleDiagCardFireCount;
+static NSString *gDKChatBubbleDiagCardLastReason;
 static NSString *gDKChatBubbleDiagLastReason;
 static NSString *gDKChatBubbleDiagLastViewClass;
 
@@ -107,6 +114,74 @@ static UIColor *DKChatBubbleTextColorForSide(UIView *bubbleView) {
                                                  : DKKeyChatBubbleTextColorOutgoing);
 }
 
+// 只在聊天视图里生效：按响应链找到所属控制器，是消息列表或消息基类控制器才算；
+// 找不到控制器时放行（保持旧行为），找到的不是聊天控制器时跳过。
+static BOOL DKChatBubbleIsChatView(UIView *view) {
+    UIResponder *r = view;
+    while (r) {
+        if ([r isKindOfClass:UIViewController.class]) {
+            Class listClass = NSClassFromString(@"AWEIMMessageListViewController");
+            Class baseClass = NSClassFromString(@"AWEIMMessageBaseViewController");
+            if ((listClass && [r isKindOfClass:listClass]) || (baseClass && [r isKindOfClass:baseClass])) return YES;
+            return NO;
+        }
+        r = r.nextResponder;
+    }
+    return YES;
+}
+
+// 通用不透明底色清除：不按类名猜，凡是带不透明底色、又不是图片/文字/视频载体的子视图都清。
+// 仓库的清底色只在首次记录原始值，重复清同一视图不会把已清掉的透明色记成恢复值；开关关掉或复用时逐项还原。
+static void DKChatBubbleClearOpaqueBackings(DKChatGlassStore *store, UIView *root, NSInteger depth) {
+    if (!store || !root || depth <= 0) return;
+    Class textKitClass = NSClassFromString(@"IESIMTextKitLabel");
+    for (UIView *sub in root.subviews) {
+        if ([sub isKindOfClass:DKGlassFlexView.class]) continue;
+        if ([sub isKindOfClass:UIImageView.class]) continue;
+        if ([sub isKindOfClass:UILabel.class]) continue;
+        if (textKitClass && [sub isKindOfClass:textKitClass]) continue;
+        if (sub.layer.contents) continue;
+        UIColor *bg = sub.backgroundColor;
+        if (bg && CGColorGetAlpha(bg.CGColor) > 0.9) {
+            [store clearBackingOfView:sub];
+            [store clearShadowOfView:sub];
+        }
+        DKChatBubbleClearOpaqueBackings(store, sub, depth - 1);
+    }
+}
+
+// 同一容器里已有玻璃时不再叠一层：是自己槽位的玻璃就走正常流程（进本轮保留集并刷新 frame），
+// 是别路的玻璃就复用它、只刷新 frame；都没有才新放一层。
+static UIVisualEffectView *DKChatBubblePlaceGlassOnce(DKChatGlassStore *store, UIView *source, UIView *carrier,
+                                                     CGRect frame, CGFloat radius) {
+    for (UIView *sub in carrier.subviews) {
+        if ([sub isKindOfClass:DKGlassFlexView.class]) {
+            DKGlassFlexView *flex = (DKGlassFlexView *)sub;
+            if (flex.flexSourceView == source) break;
+            if (!CGRectEqualToRect(sub.frame, frame)) sub.frame = frame;
+            return (UIVisualEffectView *)sub;
+        }
+    }
+    UIVisualEffectView *glass = [store placeGlassFor:source in:carrier frame:frame
+                                               shape:DKChatGlassShapeRounded radius:radius
+                                         interactive:NO tint:nil];
+    if (glass) glass.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    return glass;
+}
+
+// 聊天文字改色要覆盖的标签：消息文字（IESIMTextKitLabel）+ 容器里的普通 UILabel
+// （语音时长、转写文字、引用区文字都属这类；时间戳在容器外，不受影响）。
+// 只在渐变气泡分支用：渐变视图在场即是真消息气泡，非气泡分支保持只找消息文字，避免改到系统提示类标签。
+static void DKChatBubbleCollectLabels(UIView *view, NSInteger depth, NSMutableArray *out) {
+    if (!view || depth <= 0 || !out) return;
+    Class textKitClass = NSClassFromString(@"IESIMTextKitLabel");
+    if ((textKitClass && [view isKindOfClass:textKitClass]) || [view isKindOfClass:UILabel.class]) {
+        [out addObject:view];
+    } else {
+        for (UIView *sub in view.subviews) DKChatBubbleCollectLabels(sub, depth - 1, out);
+    }
+}
+
 static void DKChatBubbleSync(UIView *view) {
     if (@available(iOS 26.0, *)) {
         if (view) gDKChatBubbleDiagLastViewClass = NSStringFromClass(view.class);
@@ -125,8 +200,10 @@ static void DKChatBubbleSync(UIView *view) {
             BOOL imageBubble = [userBubble isKindOfClass:UIImageView.class] && !userBubble.hidden && userBubble.image;
             BOOL glassOn = DKPrefBool(DKKeyChatBubbleGlass);
             // 文字色与玻璃开关无关，独立生效；同一会话里做，关玻璃时文字色不被连带清掉。
-            id label = DKChatBubbleFindTextLabel(container, 3);
-            UIColor *textColor = label ? DKChatBubbleTextColorForSide(container) : nil;
+            // 渐变气泡必是真消息气泡：除消息文字外，容器里的普通 UILabel（语音时长、转写、引用区文字）也一起换色。
+            NSMutableArray *labels = [NSMutableArray array];
+            DKChatBubbleCollectLabels(container, 4, labels);
+            UIColor *textColor = labels.count ? DKChatBubbleTextColorForSide(container) : nil;
             if (!glassOn && !textColor) {
                 [DKChatGlassStore removeStoreForOwner:gradientView];
                 gDKChatBubbleDiagLastReason = @"pref-off";
@@ -139,7 +216,7 @@ static void DKChatBubbleSync(UIView *view) {
             }
             DKChatGlassStore *store = [DKChatGlassStore storeForOwner:gradientView create:YES];
             if (!store || store.syncing) { gDKChatBubbleDiagLastReason = @"no-store-or-syncing"; return; }
-            [store beginWithClear:NO style:view.traitCollection.userInterfaceStyle];
+            [store beginWithClear:DKPrefBool(DKKeyChatInputGlassClear) style:view.traitCollection.userInterfaceStyle];
             if (glassOn && !imageBubble) {
                 [store clearBackingOfView:view];
                 [store clearShadowOfView:view];
@@ -148,23 +225,18 @@ static void DKChatBubbleSync(UIView *view) {
                 [store clearShadowOfView:gradientView];
                 [store clearBackingOfView:container];
                 [store clearShadowOfView:container];
+                // 容器里其余不透明内层（引用区、卡片内层等）不管叫什么类，一并清掉，玻璃才能整块透出来。
+                DKChatBubbleClearOpaqueBackings(store, container, 4);
                 UIView *painting = nil;
                 if ([bubble respondsToSelector:@selector(gradientView)]) painting = bubble.gradientView;
                 if (painting) [store hideView:painting];
                 CGFloat radius = gradientView.layer.cornerRadius > 0.0 ? gradientView.layer.cornerRadius
                                  : (view.layer.cornerRadius > 0.0 ? view.layer.cornerRadius : 18.0);
-                UIVisualEffectView *glass = [store placeGlassFor:gradientView in:container frame:gradientView.frame
-                                                           shape:DKChatGlassShapeRounded radius:radius
-                                                     interactive:NO tint:nil];
-                if (glass) {
-                    glass.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-                    gDKChatBubbleDiagLastReason = @"gradient-ok";
-                } else {
-                    gDKChatBubbleDiagLastReason = @"glass-nil";
-                }
+                UIVisualEffectView *glass = DKChatBubblePlaceGlassOnce(store, gradientView, container, gradientView.frame, radius);
+                gDKChatBubbleDiagLastReason = glass ? @"gradient-ok" : @"glass-nil";
             }
-            if (label && textColor) {
-                [store setTextColor:textColor forLabel:label];
+            if (textColor) {
+                for (id label in labels) [store setTextColor:textColor forLabel:label];
                 if (!glassOn || imageBubble) gDKChatBubbleDiagLastReason = @"text-only";
             }
             [store end];
@@ -184,20 +256,15 @@ static void DKChatBubbleSync(UIView *view) {
         }
         DKChatGlassStore *store = [DKChatGlassStore storeForOwner:view create:YES];
         if (!store || store.syncing) { gDKChatBubbleDiagLastReason = @"no-store-or-syncing"; return; }
-        [store beginWithClear:NO style:view.traitCollection.userInterfaceStyle];
+        [store beginWithClear:DKPrefBool(DKKeyChatInputGlassClear) style:view.traitCollection.userInterfaceStyle];
         if (glassAllowed) {
             [store clearBackingOfView:view];
             [store clearShadowOfView:view];
+            // presenter 视图子树里的不透明内层（卡片内层等）不管叫什么类，一并清掉。
+            DKChatBubbleClearOpaqueBackings(store, view, 4);
             CGFloat radius = view.layer.cornerRadius > 0.0 ? view.layer.cornerRadius : 18.0;
-            UIVisualEffectView *glass = [store placeGlassFor:view in:view frame:view.bounds
-                                                       shape:DKChatGlassShapeRounded radius:radius
-                                                 interactive:NO tint:nil];
-            if (glass) {
-                glass.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-                gDKChatBubbleDiagLastReason = @"ok";
-            } else {
-                gDKChatBubbleDiagLastReason = @"glass-nil";
-            }
+            UIVisualEffectView *glass = DKChatBubblePlaceGlassOnce(store, view, view, view.bounds, radius);
+            gDKChatBubbleDiagLastReason = glass ? @"ok" : @"glass-nil";
         }
         if (label && textColor) {
             [store setTextColor:textColor forLabel:label];
@@ -215,6 +282,7 @@ static void DKChatBubbleShareSync(UIView *bubbleView) {
     if (@available(iOS 26.0, *)) {
         if (!bubbleView) { gDKChatBubbleDiagShareLastReason = @"nil-view"; return; }
         if (CGRectIsEmpty(bubbleView.bounds)) { gDKChatBubbleDiagShareLastReason = @"empty-bounds"; return; }
+        if (!DKChatBubbleIsChatView(bubbleView)) { gDKChatBubbleDiagShareLastReason = @"not-chat-view"; return; }
         AWEIMCommentShareCommentBubleView *bubble = (AWEIMCommentShareCommentBubleView *)bubbleView;
         UIView *bgView = nil;
         if ([bubble respondsToSelector:@selector(bubleBgView)]) bgView = bubble.bubleBgView;
@@ -230,23 +298,48 @@ static void DKChatBubbleShareSync(UIView *bubbleView) {
         if (CGRectIsEmpty(bgView.frame)) { gDKChatBubbleDiagShareLastReason = @"share-empty-bgframe"; return; }
         DKChatGlassStore *store = [DKChatGlassStore storeForOwner:bgView create:YES];
         if (!store || store.syncing) { gDKChatBubbleDiagShareLastReason = @"no-store-or-syncing"; return; }
-        [store beginWithClear:NO style:bubbleView.traitCollection.userInterfaceStyle];
+        [store beginWithClear:DKPrefBool(DKKeyChatInputGlassClear) style:bubbleView.traitCollection.userInterfaceStyle];
         [store clearBackingOfView:bgView];
         [store clearShadowOfView:bgView];
+        DKChatBubbleClearOpaqueBackings(store, bubbleView, 3);
         CGFloat radius = bgView.layer.cornerRadius > 0.0 ? bgView.layer.cornerRadius
                          : (bubbleView.layer.cornerRadius > 0.0 ? bubbleView.layer.cornerRadius : 16.0);
-        UIVisualEffectView *glass = [store placeGlassFor:bgView in:bgView.superview frame:bgView.frame
-                                                   shape:DKChatGlassShapeRounded radius:radius
-                                             interactive:NO tint:nil];
-        if (glass) {
-            glass.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-            gDKChatBubbleDiagShareLastReason = @"share-ok";
-        } else {
-            gDKChatBubbleDiagShareLastReason = @"glass-nil";
-        }
+        UIVisualEffectView *glass = DKChatBubblePlaceGlassOnce(store, bgView, bgView.superview, bgView.frame, radius);
+        gDKChatBubbleDiagShareLastReason = glass ? @"share-ok" : @"glass-nil";
         [store end];
     } else {
         gDKChatBubbleDiagShareLastReason = @"not-ios26";
+    }
+}
+
+// 独立卡片通用同步：卡片类族（回复引用、引用媒体、底部引用等）不依赖各自的业务方法，
+// 只清卡片自身与内层不透明底色、玻璃放父容器第 0 层；类不存在时对应 hook 组不生效，调用不到这里。
+// 视频分享卡已由 presenter 路覆盖，不在类族里，避免同一容器叠两层玻璃。
+static void DKChatBubbleCardSync(UIView *cardView) {
+    if (@available(iOS 26.0, *)) {
+        if (!cardView) { gDKChatBubbleDiagCardLastReason = @"nil-view"; return; }
+        if (CGRectIsEmpty(cardView.bounds)) { gDKChatBubbleDiagCardLastReason = @"empty-bounds"; return; }
+        if (!DKChatBubbleIsChatView(cardView)) { gDKChatBubbleDiagCardLastReason = @"not-chat-view"; return; }
+        if (!DKPrefBool(DKKeyChatBubbleGlass)) {
+            [DKChatGlassStore removeStoreForOwner:cardView];
+            gDKChatBubbleDiagCardLastReason = @"pref-off";
+            return;
+        }
+        UIView *container = cardView.superview;
+        if (!container) { gDKChatBubbleDiagCardLastReason = @"no-container"; return; }
+        if (CGRectIsEmpty(cardView.frame)) { gDKChatBubbleDiagCardLastReason = @"empty-frame"; return; }
+        DKChatGlassStore *store = [DKChatGlassStore storeForOwner:cardView create:YES];
+        if (!store || store.syncing) { gDKChatBubbleDiagCardLastReason = @"no-store-or-syncing"; return; }
+        [store beginWithClear:DKPrefBool(DKKeyChatInputGlassClear) style:cardView.traitCollection.userInterfaceStyle];
+        [store clearBackingOfView:cardView];
+        [store clearShadowOfView:cardView];
+        DKChatBubbleClearOpaqueBackings(store, cardView, 3);
+        CGFloat radius = cardView.layer.cornerRadius > 0.0 ? cardView.layer.cornerRadius : 16.0;
+        UIVisualEffectView *glass = DKChatBubblePlaceGlassOnce(store, cardView, container, cardView.frame, radius);
+        gDKChatBubbleDiagCardLastReason = glass ? @"card-ok" : @"glass-nil";
+        [store end];
+    } else {
+        gDKChatBubbleDiagCardLastReason = @"not-ios26";
     }
 }
 
@@ -254,6 +347,7 @@ static void DKChatBubbleRefresh(void) {
     if (!NSThread.isMainThread) { dispatch_async(dispatch_get_main_queue(), ^{ DKChatBubbleRefresh(); }); return; }
     for (UIView *view in gDKChatBubbleViews.allObjects) DKChatBubbleSync(view);
     for (UIView *view in gDKChatBubbleShareViews.allObjects) DKChatBubbleShareSync(view);
+    for (UIView *view in gDKChatBubbleCardViews.allObjects) DKChatBubbleCardSync(view);
 }
 
 // 诊断报告：点「导出诊断日志」那一刻现算，不读缓存，导出的包里 probe/bubble-diagnostics.txt 就是它。
@@ -283,6 +377,10 @@ static NSString *DKChatBubbleDiagReport(void) {
      gDKChatBubbleDiagShareClassFound ? @"是" : @"否",
      (unsigned long)gDKChatBubbleDiagShareFireCount,
      gDKChatBubbleDiagShareLastReason ?: @"（尚未同步）"];
+    [report appendFormat:@"卡片类族触发次数：%lu；上次卡片同步：%@；已跟踪卡片视图：%lu 个\n",
+     (unsigned long)gDKChatBubbleDiagCardFireCount,
+     gDKChatBubbleDiagCardLastReason ?: @"（尚未同步）",
+     (unsigned long)gDKChatBubbleCardViews.allObjects.count];
     [report appendFormat:@"已跟踪气泡视图：%lu 个\n", (unsigned long)gDKChatBubbleViews.allObjects.count];
     [report appendFormat:@"上次同步结果：%@\n", gDKChatBubbleDiagLastReason ?: @"（尚未同步）"];
     [report appendFormat:@"上次同步视图类型：%@\n", gDKChatBubbleDiagLastViewClass ?: @"（无）"];
@@ -375,8 +473,166 @@ static NSString *DKChatBubbleDiagReport(void) {
 %end
 %end
 
+// 卡片类族直挂：七个候选类各一组，方法只用 UIView 自带的 didMoveToSuperview/setFrame:/layoutSubviews，
+// 不依赖各类的业务方法；运行时绑定的类在当前版本不存在时对应组不生效。各组共用卡片同步，幂等。
+%group DKChatBubbleCardQuoteMediaHooks
+%hook DKChatBubbleCardQuoteMedia
+- (void)didMoveToSuperview {
+    %orig;
+    UIView *cardSelf = (UIView *)self;
+    if (!cardSelf.superview) return;
+    gDKChatBubbleDiagCardFireCount++;
+    if (!gDKChatBubbleCardViews) gDKChatBubbleCardViews = [NSHashTable weakObjectsHashTable];
+    [gDKChatBubbleCardViews addObject:cardSelf];
+    DKChatBubbleCardSync(cardSelf);
+}
+- (void)setFrame:(CGRect)frame {
+    %orig;
+    gDKChatBubbleDiagCardFireCount++;
+    DKChatBubbleCardSync((UIView *)self);
+}
+- (void)layoutSubviews {
+    %orig;
+    DKChatBubbleCardSync((UIView *)self);
+}
+%end
+%end
+%group DKChatBubbleCardQuoteReplyHooks
+%hook DKChatBubbleCardQuoteReply
+- (void)didMoveToSuperview {
+    %orig;
+    UIView *cardSelf = (UIView *)self;
+    if (!cardSelf.superview) return;
+    gDKChatBubbleDiagCardFireCount++;
+    if (!gDKChatBubbleCardViews) gDKChatBubbleCardViews = [NSHashTable weakObjectsHashTable];
+    [gDKChatBubbleCardViews addObject:cardSelf];
+    DKChatBubbleCardSync(cardSelf);
+}
+- (void)setFrame:(CGRect)frame {
+    %orig;
+    gDKChatBubbleDiagCardFireCount++;
+    DKChatBubbleCardSync((UIView *)self);
+}
+- (void)layoutSubviews {
+    %orig;
+    DKChatBubbleCardSync((UIView *)self);
+}
+%end
+%end
+%group DKChatBubbleCardBottomQuoteHooks
+%hook DKChatBubbleCardBottomQuote
+- (void)didMoveToSuperview {
+    %orig;
+    UIView *cardSelf = (UIView *)self;
+    if (!cardSelf.superview) return;
+    gDKChatBubbleDiagCardFireCount++;
+    if (!gDKChatBubbleCardViews) gDKChatBubbleCardViews = [NSHashTable weakObjectsHashTable];
+    [gDKChatBubbleCardViews addObject:cardSelf];
+    DKChatBubbleCardSync(cardSelf);
+}
+- (void)setFrame:(CGRect)frame {
+    %orig;
+    gDKChatBubbleDiagCardFireCount++;
+    DKChatBubbleCardSync((UIView *)self);
+}
+- (void)layoutSubviews {
+    %orig;
+    DKChatBubbleCardSync((UIView *)self);
+}
+%end
+%end
+%group DKChatBubbleCardFeedReplyHooks
+%hook DKChatBubbleCardFeedReply
+- (void)didMoveToSuperview {
+    %orig;
+    UIView *cardSelf = (UIView *)self;
+    if (!cardSelf.superview) return;
+    gDKChatBubbleDiagCardFireCount++;
+    if (!gDKChatBubbleCardViews) gDKChatBubbleCardViews = [NSHashTable weakObjectsHashTable];
+    [gDKChatBubbleCardViews addObject:cardSelf];
+    DKChatBubbleCardSync(cardSelf);
+}
+- (void)setFrame:(CGRect)frame {
+    %orig;
+    gDKChatBubbleDiagCardFireCount++;
+    DKChatBubbleCardSync((UIView *)self);
+}
+- (void)layoutSubviews {
+    %orig;
+    DKChatBubbleCardSync((UIView *)self);
+}
+%end
+%end
+%group DKChatBubbleCardFeedRefHooks
+%hook DKChatBubbleCardFeedRef
+- (void)didMoveToSuperview {
+    %orig;
+    UIView *cardSelf = (UIView *)self;
+    if (!cardSelf.superview) return;
+    gDKChatBubbleDiagCardFireCount++;
+    if (!gDKChatBubbleCardViews) gDKChatBubbleCardViews = [NSHashTable weakObjectsHashTable];
+    [gDKChatBubbleCardViews addObject:cardSelf];
+    DKChatBubbleCardSync(cardSelf);
+}
+- (void)setFrame:(CGRect)frame {
+    %orig;
+    gDKChatBubbleDiagCardFireCount++;
+    DKChatBubbleCardSync((UIView *)self);
+}
+- (void)layoutSubviews {
+    %orig;
+    DKChatBubbleCardSync((UIView *)self);
+}
+%end
+%end
+%group DKChatBubbleCardQuoteImageHooks
+%hook DKChatBubbleCardQuoteImage
+- (void)didMoveToSuperview {
+    %orig;
+    UIView *cardSelf = (UIView *)self;
+    if (!cardSelf.superview) return;
+    gDKChatBubbleDiagCardFireCount++;
+    if (!gDKChatBubbleCardViews) gDKChatBubbleCardViews = [NSHashTable weakObjectsHashTable];
+    [gDKChatBubbleCardViews addObject:cardSelf];
+    DKChatBubbleCardSync(cardSelf);
+}
+- (void)setFrame:(CGRect)frame {
+    %orig;
+    gDKChatBubbleDiagCardFireCount++;
+    DKChatBubbleCardSync((UIView *)self);
+}
+- (void)layoutSubviews {
+    %orig;
+    DKChatBubbleCardSync((UIView *)self);
+}
+%end
+%end
+%group DKChatBubbleCardSwiftQuoteHooks
+%hook DKChatBubbleCardSwiftQuote
+- (void)didMoveToSuperview {
+    %orig;
+    UIView *cardSelf = (UIView *)self;
+    if (!cardSelf.superview) return;
+    gDKChatBubbleDiagCardFireCount++;
+    if (!gDKChatBubbleCardViews) gDKChatBubbleCardViews = [NSHashTable weakObjectsHashTable];
+    [gDKChatBubbleCardViews addObject:cardSelf];
+    DKChatBubbleCardSync(cardSelf);
+}
+- (void)setFrame:(CGRect)frame {
+    %orig;
+    gDKChatBubbleDiagCardFireCount++;
+    DKChatBubbleCardSync((UIView *)self);
+}
+- (void)layoutSubviews {
+    %orig;
+    DKChatBubbleCardSync((UIView *)self);
+}
+%end
+%end
+
 %ctor {
     gDKChatBubbleViews = [NSHashTable weakObjectsHashTable];
+    gDKChatBubbleCardViews = [NSHashTable weakObjectsHashTable];
     DKSettingsRegister(DKKeyChatBubbleGlass, ^AWESettingItemModel *{
         AWESettingItemModel *item = DKMakeSwitch(DKKeyChatBubbleGlass, @"液态气泡",
             @"消息文字气泡改用液态玻璃材质；图片气泡与无底色内容保持原生。需 iOS 26。");
@@ -422,5 +678,19 @@ static NSString *DKChatBubbleDiagReport(void) {
             DKChatBubbleGradientView = NSClassFromString(@"AWEIMMessageBubbleGradientView"));
         %init(DKChatBubbleShareHooks,
             DKChatBubbleShareView = NSClassFromString(@"AWEIMCommentShareCommentBubleView"));
+        %init(DKChatBubbleCardQuoteMediaHooks,
+            DKChatBubbleCardQuoteMedia = NSClassFromString(@"AWEIMMessageQuoteMediaView"));
+        %init(DKChatBubbleCardQuoteReplyHooks,
+            DKChatBubbleCardQuoteReply = NSClassFromString(@"AWEIMQuoteReplyStyleContentView"));
+        %init(DKChatBubbleCardBottomQuoteHooks,
+            DKChatBubbleCardBottomQuote = NSClassFromString(@"AWEIMBottomQuoteCommonView"));
+        %init(DKChatBubbleCardFeedReplyHooks,
+            DKChatBubbleCardFeedReply = NSClassFromString(@"AWEIMFeedReplyQuoteMediaView"));
+        %init(DKChatBubbleCardFeedRefHooks,
+            DKChatBubbleCardFeedRef = NSClassFromString(@"AWEIMFeedExternalRefQuoteMediaView"));
+        %init(DKChatBubbleCardQuoteImageHooks,
+            DKChatBubbleCardQuoteImage = NSClassFromString(@"AWEIMQuoteImageContentView"));
+        %init(DKChatBubbleCardSwiftQuoteHooks,
+            DKChatBubbleCardSwiftQuote = NSClassFromString(@"_TtC13AWEFormatImpl16MessageQuoteView"));
     }
 }
