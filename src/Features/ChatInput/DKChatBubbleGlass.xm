@@ -1032,6 +1032,17 @@ static NSString *DKChatBubbleDiagReport(void) {
     DKChatTimeHideApply((UIView *)self);
     DKChatBubbleResyncVoiceInCell((UIView *)self);
 }
+- (void)prepareForReuse {
+    %orig;
+    // Cell 复用时把上一条消息的玻璃摘干净：不摘的话，旧玻璃会留在新消息的 Cell 里，
+    // 新消息若不走同一路同步，旧玻璃就成了一块空框；下次同步会按新尺寸重新放玻璃。
+    NSMutableArray *stack = [NSMutableArray arrayWithObject:(UIView *)self];
+    while (stack.count) {
+        UIView *v = stack.lastObject; [stack removeLastObject];
+        if ([v isKindOfClass:DKGlassFlexView.class]) { [v removeFromSuperview]; continue; }
+        for (UIView *s in v.subviews) [stack addObject:s];
+    }
+}
 %end
 %end
 
