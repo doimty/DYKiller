@@ -269,12 +269,14 @@ static void DKChatBubbleSync(UIView *view) {
             NSMutableArray *labels = [NSMutableArray array];
             DKChatBubbleCollectLabels(container, 4, labels);
             UIColor *textColor = labels.count ? DKChatBubbleTextColorForSide(container) : nil;
+            // 表情包判定：是图片气泡、且容器里没有文字标签（纯表情包、贴纸消息）；带文字的图片气泡仍是自定义图片底，不走这条。
+            BOOL stickerGlass = imageBubble && labels.count == 0 && DKPrefBool(DKKeyChatStickerGlass);
             if (!glassOn && !textColor) {
                 [DKChatGlassStore removeStoreForOwner:gradientView];
                 gDKChatBubbleDiagLastReason = @"pref-off";
                 return;
             }
-            if (imageBubble && !textColor) {
+            if (imageBubble && !stickerGlass && !textColor) {
                 [DKChatGlassStore removeStoreForOwner:gradientView];
                 gDKChatBubbleDiagLastReason = @"image-view";
                 return;
@@ -282,7 +284,7 @@ static void DKChatBubbleSync(UIView *view) {
             DKChatGlassStore *store = [DKChatGlassStore storeForOwner:gradientView create:YES];
             if (!store || store.syncing) { gDKChatBubbleDiagLastReason = @"no-store-or-syncing"; return; }
             [store beginWithClear:DKPrefBool(DKKeyChatInputGlassClear) style:view.traitCollection.userInterfaceStyle];
-            if (glassOn && !imageBubble) {
+            if (glassOn && (!imageBubble || stickerGlass)) {
                 [store clearBackingOfView:view];
                 [store clearShadowOfView:view];
                 // 渐变视图与容器的底色、阴影也一起清掉：它们若留着，会在玻璃旁边留一圈残影。
@@ -311,8 +313,10 @@ static void DKChatBubbleSync(UIView *view) {
         BOOL imageBubble = [view isKindOfClass:UIImageView.class] && ((UIImageView *)view).image;
         UIColor *background = view.backgroundColor;
         BOOL clearBg = !background || CGColorGetAlpha(background.CGColor) <= 0.01;
-        BOOL glassAllowed = glassOn && !imageBubble && !clearBg;
         id label = DKChatBubbleFindTextLabel(view, 5);
+        // 表情包判定同渐变分支：是图片、且没有文字标签；贴纸图本身没有底色，玻璃直接垫在图后，不受 clearBg 门限制。
+        BOOL stickerGlass = imageBubble && !label && DKPrefBool(DKKeyChatStickerGlass);
+        BOOL glassAllowed = glassOn && (!imageBubble || stickerGlass) && (!clearBg || stickerGlass);
         UIColor *textColor = label ? DKChatBubbleTextColorForSide(view) : nil;
         if (!glassAllowed && !textColor) {
             [DKChatGlassStore removeStoreForOwner:view];
@@ -1058,6 +1062,13 @@ static NSString *DKChatBubbleDiagReport(void) {
         AWESettingItemModel *item = DKMakeSwitch(DKKeyChatHideMessageTime, @"隐藏消息时间",
             @"隐藏每条消息旁边的原生时间（如 20:19:59），只影响消息 Cell 内容视图下的时间标签，日期与卡片内文字不动。关闭后恢复显示。");
         DKSettingsOnChange(item, ^{ DKChatTimeHideRefreshVisible(); });
+        return item;
+    });
+    // 表情包液态：独立开关；只对没有文字的表情包、贴纸消息生效，带文字的图片气泡仍保持原生。
+    DKSettingsRegister(DKKeyChatStickerGlass, ^AWESettingItemModel *{
+        AWESettingItemModel *item = DKMakeSwitch(DKKeyChatStickerGlass, @"表情包液态",
+            @"只给没有文字的表情包、贴纸消息垫液态玻璃；带文字的图片气泡（自定义图片底）不受影响，仍保持原生。关闭后表情包恢复原生。");
+        DKSettingsOnChange(item, ^{ DKChatBubbleRefresh(); });
         return item;
     });
     DKSettingsRegister(DKKeyDiagExport, ^AWESettingItemModel *{
