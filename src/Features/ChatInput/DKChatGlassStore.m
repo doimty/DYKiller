@@ -509,12 +509,6 @@ static BOOL DKChatRectIsFinite(CGRect rect) {
     if (view.layer.mask != mask.layer) view.layer.mask = mask.layer;
 }
 
-- (void)dealloc {
-    // 宿主视图丢弃时，玻璃还挂在父容器里（父容器比宿主活得久时），不摘就会留一块空玻璃；
-    // 只摘玻璃，不还原底色与文字（宿主视图也在拆了，还原没有意义，还可能碰到正在析构的视图）。
-    for (DKChatGlassSlot *slot in _slots) [slot.glass removeFromSuperview];
-}
-
 - (void)followBoundsOfMaskedView:(UIView *)view {
     for (DKChatGlassMask *mask in _masks) {
         if (mask.view != view || view.layer.mask != mask.layer || CGRectEqualToRect(mask.layer.frame, view.bounds)) continue;

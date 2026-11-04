@@ -457,6 +457,24 @@ static void DKChatBubbleResyncVoiceInCell(UIView *cellView) {
     for (UIView *g in gradientViews) DKChatBubbleSync(g);
 }
 
+// 复用残留的正确清法：只摘“源头已不在本 Cell 里”的玻璃。上一条消息的视图被宿主拆掉后，
+// 它的玻璃就成了无主的空框；活着的玻璃源头还在 Cell 里，绝不能碰——复用配置时表情包
+// 那路同步不一定再跑（纯色分支只靠 presenter updateView，复用配置不一定调它），
+// 清掉活玻璃就再也回不来了，开关开有关都一样。
+static void DKChatBubbleStripOrphanGlass(UIView *cellView) {
+    if (!cellView) return;
+    NSMutableArray *stack = [NSMutableArray arrayWithObject:cellView];
+    while (stack.count) {
+        UIView *v = stack.lastObject; [stack removeLastObject];
+        if ([v isKindOfClass:DKGlassFlexView.class]) {
+            UIView *source = [(DKGlassFlexView *)v flexSourceView];
+            if (!source || ![source isDescendantOfView:cellView]) [v removeFromSuperview];
+            continue;
+        }
+        for (UIView *s in v.subviews) [stack addObject:s];
+    }
+}
+
 static void DKChatTimeHideRefreshVisible(void) {
     if (![NSThread isMainThread]) {
         dispatch_async(dispatch_get_main_queue(), ^{ DKChatTimeHideRefreshVisible(); });
@@ -1031,17 +1049,7 @@ static NSString *DKChatBubbleDiagReport(void) {
     %orig;
     DKChatTimeHideApply((UIView *)self);
     DKChatBubbleResyncVoiceInCell((UIView *)self);
-}
-- (void)prepareForReuse {
-    %orig;
-    // Cell 复用时把上一条消息的玻璃摘干净：不摘的话，旧玻璃会留在新消息的 Cell 里，
-    // 新消息若不走同一路同步，旧玻璃就成了一块空框；下次同步会按新尺寸重新放玻璃。
-    NSMutableArray *stack = [NSMutableArray arrayWithObject:(UIView *)self];
-    while (stack.count) {
-        UIView *v = stack.lastObject; [stack removeLastObject];
-        if ([v isKindOfClass:DKGlassFlexView.class]) { [v removeFromSuperview]; continue; }
-        for (UIView *s in v.subviews) [stack addObject:s];
-    }
+    DKChatBubbleStripOrphanGlass((UIView *)self);
 }
 %end
 %end
