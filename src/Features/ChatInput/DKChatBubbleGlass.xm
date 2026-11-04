@@ -35,6 +35,7 @@ static NSHashTable *gDKChatBubbleViews;
 static NSHashTable *gDKChatBubbleShareViews;
 static NSHashTable *gDKChatBubbleCardViews;
 static NSHashTable *gDKChatBubbleAudioViews;
+static NSHashTable *gDKChatBubbleGiphyViews;
 
 // 诊断状态：只记录、不改变同步逻辑；导出时随诊断包一起发出来。
 static BOOL gDKChatBubbleDiagClassFound;
@@ -475,6 +476,27 @@ static void DKChatBubbleStripOrphanGlass(UIView *cellView) {
     }
 }
 
+// 表情包（Giphy 贴纸）走独立内容视图，不经过气泡 presenter/渐变路径：
+// 树上已证实，贴纸 Cell 里只有 AWEIMGiphyContentView + BDImageView，没有渐变视图，
+// presenter 视图也不是 UIImageView，所以原来那套“图片气泡”判定永远走不到贴纸；
+// 贴纸玻璃必须直接挂在 Giphy 视图上，只认表情包开关，跟随聊天页 Clear/Regular。
+static void DKChatBubbleSyncGiphy(UIView *giphyView) {
+    if (!giphyView || CGRectIsEmpty(giphyView.bounds)) return;
+    if (!DKChatBubbleIsChatView(giphyView)) return;
+    if (!DKPrefBool(DKKeyChatStickerGlass)) {
+        [DKChatGlassStore removeStoreForOwner:giphyView];
+        return;
+    }
+    UIView *carrier = giphyView.superview;
+    if (!carrier) return;
+    DKChatGlassStore *store = [DKChatGlassStore storeForOwner:giphyView create:YES];
+    if (!store || store.syncing) return;
+    [store beginWithClear:DKPrefBool(DKKeyChatInputGlassClear) style:giphyView.traitCollection.userInterfaceStyle];
+    CGFloat radius = giphyView.layer.cornerRadius > 0.0 ? giphyView.layer.cornerRadius : 18.0;
+    DKChatBubblePlaceGlassOnce(store, giphyView, carrier, giphyView.frame, radius);
+    [store end];
+}
+
 static void DKChatTimeHideRefreshVisible(void) {
     if (![NSThread isMainThread]) {
         dispatch_async(dispatch_get_main_queue(), ^{ DKChatTimeHideRefreshVisible(); });
@@ -551,6 +573,7 @@ static void DKChatBubbleRefresh(void) {
     for (UIView *view in gDKChatBubbleShareViews.allObjects) DKChatBubbleShareSync(view);
     for (UIView *view in gDKChatBubbleCardViews.allObjects) DKChatBubbleCardSync(view);
     for (UIView *view in gDKChatBubbleAudioViews.allObjects) DKChatBubbleAudioSync(view);
+    for (UIView *view in gDKChatBubbleGiphyViews.allObjects) DKChatBubbleSyncGiphy(view);
 }
 
 // 诊断报告：点「导出诊断日志」那一刻现算，不读缓存，导出的包里 probe/bubble-diagnostics.txt 就是它。
@@ -1073,10 +1096,29 @@ static NSString *DKChatBubbleDiagReport(void) {
 %end
 %end
 
+%group DKChatBubbleGiphyHooks
+%hook DKChatBubbleGiphyView
+- (void)didMoveToSuperview {
+    %orig;
+    UIView *giphySelf = (UIView *)self;
+    if (!giphySelf.superview) return;
+    if (!gDKChatBubbleGiphyViews) gDKChatBubbleGiphyViews = [NSHashTable weakObjectsHashTable];
+    [gDKChatBubbleGiphyViews addObject:giphySelf];
+    DKChatBubbleSyncGiphy(giphySelf);
+}
+- (void)layoutSubviews {
+    %orig;
+    DKChatBubbleSyncGiphy((UIView *)self);
+}
+%end
+%end
+%end
+
 %ctor {
     gDKChatBubbleViews = [NSHashTable weakObjectsHashTable];
     gDKChatBubbleCardViews = [NSHashTable weakObjectsHashTable];
     gDKChatBubbleAudioViews = [NSHashTable weakObjectsHashTable];
+    gDKChatBubbleGiphyViews = [NSHashTable weakObjectsHashTable];
     DKSettingsRegister(DKKeyChatBubbleGlass, ^AWESettingItemModel *{
         AWESettingItemModel *item = DKMakeSwitch(DKKeyChatBubbleGlass, @"液态气泡",
             @"消息文字气泡改用液态玻璃材质；图片气泡与无底色内容保持原生。需 iOS 26。");
@@ -1186,5 +1228,7 @@ static NSString *DKChatBubbleDiagReport(void) {
         }
         %init(DKChatBubbleAudioHooks,
             DKChatBubbleAudioView = NSClassFromString(@"AWEIMAudioContentView"));
+        %init(DKChatBubbleGiphyHooks,
+            DKChatBubbleGiphyView = NSClassFromString(@"AWEIMGiphyContentView"));
     }
 }
