@@ -190,7 +190,9 @@ static void DKChatBubbleCollectLabels(UIView *view, NSInteger depth, NSMutableAr
     Class audioClass = NSClassFromString(@"AWEIMAudioContentView");
     if (audioClass && [view isKindOfClass:audioClass]) return;
     Class textKitClass = NSClassFromString(@"IESIMTextKitLabel");
-    if ((textKitClass && [view isKindOfClass:textKitClass]) || [view isKindOfClass:UILabel.class]) {
+    Class yyClass = NSClassFromString(@"YYLabel");
+    if ((textKitClass && [view isKindOfClass:textKitClass]) || [view isKindOfClass:UILabel.class] ||
+        (yyClass && [view isKindOfClass:yyClass])) {
         [out addObject:view];
     } else {
         for (UIView *sub in view.subviews) DKChatBubbleCollectLabels(sub, depth - 1, out);
@@ -201,7 +203,11 @@ static void DKChatBubbleCollectLabels(UIView *view, NSInteger depth, NSMutableAr
 static void DKChatBubbleCollectVoiceElements(UIView *view, NSInteger depth, NSMutableArray *labels,
                                              NSMutableArray *images, NSMutableArray *shapes) {
     if (!view || depth <= 0) return;
-    if ([view isKindOfClass:UILabel.class]) {
+    Class textKitClass = NSClassFromString(@"IESIMTextKitLabel");
+    Class yyClass = NSClassFromString(@"YYLabel");
+    if ([view isKindOfClass:UILabel.class] ||
+        (textKitClass && [view isKindOfClass:textKitClass]) ||
+        (yyClass && [view isKindOfClass:yyClass])) {
         if (labels) [labels addObject:view];
     } else if ([view isKindOfClass:UIImageView.class]) {
         if (images) [images addObject:view];
@@ -430,6 +436,27 @@ static void DKChatTimeHideApply(UIView *cellView) {
         [hidden removeAllObjects];
     }
 }
+// 语音转写是后到的：转写文本出现时气泡变高、Cell 重新布局，但渐变视图本身尺寸未必变，
+// 渐变钩子不触发，转写标签就还是白色；Cell 布局时把本 Cell 里的语音气泡再同步一次即可盖住。
+// 只认带语音条的 Cell；同步本身幂等，重复跑不叠玻璃、不改尺寸，不会反触发布局。
+static void DKChatBubbleResyncVoiceInCell(UIView *cellView) {
+    if (!cellView) return;
+    Class audioClass = NSClassFromString(@"AWEIMAudioContentView");
+    Class gradientClass = NSClassFromString(@"AWEIMMessageBubbleGradientView");
+    if (!audioClass || !gradientClass) return;
+    NSMutableArray *gradientViews = [NSMutableArray array];
+    BOOL hasAudio = NO;
+    NSMutableArray *stack = [NSMutableArray arrayWithObject:cellView];
+    while (stack.count) {
+        UIView *v = stack.lastObject; [stack removeLastObject];
+        if ([v isKindOfClass:audioClass]) hasAudio = YES;
+        else if ([v isKindOfClass:gradientClass]) [gradientViews addObject:v];
+        for (UIView *s in v.subviews) [stack addObject:s];
+    }
+    if (!hasAudio) return;
+    for (UIView *g in gradientViews) DKChatBubbleSync(g);
+}
+
 static void DKChatTimeHideRefreshVisible(void) {
     if (![NSThread isMainThread]) {
         dispatch_async(dispatch_get_main_queue(), ^{ DKChatTimeHideRefreshVisible(); });
@@ -1003,6 +1030,7 @@ static NSString *DKChatBubbleDiagReport(void) {
 - (void)layoutSubviews {
     %orig;
     DKChatTimeHideApply((UIView *)self);
+    DKChatBubbleResyncVoiceInCell((UIView *)self);
 }
 %end
 %end
