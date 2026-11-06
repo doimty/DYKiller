@@ -379,6 +379,9 @@ static NSString *const DKKeyChatBubbleTextColorOutgoing = @"DYKillerChatBubbleTe
 static NSString *const DKKeyChatHideMessageTime         = @"DYKillerChatHideMessageTime";
 // 表情包液态：独立开关；只对没有文字的表情包、贴纸消息生效，带文字的图片气泡（自定义图片底）仍保持原生。
 static NSString *const DKKeyChatStickerGlass            = @"DYKillerChatStickerGlass";
+// 图文详情页液态玻璃的材质单选（DKMakeGlassChoice）：总开关 + 清透档两个 BOOL，清透档关即系统 Regular。
+static NSString *const DKKeyNoteDetailGlass      = @"DYKillerNoteDetailGlass";
+static NSString *const DKKeyNoteDetailGlassClear = @"DYKillerNoteDetailGlassClear";
 static NSString *const DKKeyChatRemoveBack              = @"DYKillerChatRemoveBack";
 static NSString *const DKKeyChatRemoveUnread            = @"DYKillerChatRemoveUnread";
 static NSString *const DKKeyChatRemoveOnline            = @"DYKillerChatRemoveOnline";

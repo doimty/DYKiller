@@ -30,6 +30,8 @@ static NSSet<NSString *> *DKGlassGatedKeySet(void) {
                DKKeyChatTopHideAvatar,
                DKKeyChatTopStreakPosition,
                DKKeyChatTopOnlinePosition,
+               DKKeyNoteDetailGlass,
+               DKKeyNoteDetailGlassClear,
                DKKeyTopBarGlass,
                DKKeyTopBarGlassClear,
                DKKeyTopBarGlassHeight,
