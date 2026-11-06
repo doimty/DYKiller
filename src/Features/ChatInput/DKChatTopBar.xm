@@ -603,12 +603,42 @@ static void DKChatGroupItemSync(UIView *cell) {
     }
 }
 
-static void DKChatTopSyncAncestorBar(UIView *view) {
+static AWENavigationBar *DKChatTopAncestorBar(UIView *view) {
     for (UIView *bar = view.superview; bar; bar = bar.superview) {
-        if (!DKChatInputIsKind(bar, @"AWENavigationBar")) continue;
-        DKChatTopBarSync(bar);
-        break;
+        if (DKChatInputIsKind(bar, @"AWENavigationBar")) return (id)bar;
     }
+    return nil;
+}
+
+static void DKChatTopSyncAncestorBar(UIView *view) {
+    AWENavigationBar *bar = DKChatTopAncestorBar(view);
+    if (bar) DKChatTopBarSync(bar);
+}
+
+// 火花本体或其子树任一图层的动画。
+static BOOL DKChatTopLayerTreeAnimating(UIView *view) {
+    if (view.layer.animationKeys.count) return YES;
+    for (UIView *child in view.subviews) {
+        if (DKChatTopLayerTreeAnimating(child)) return YES;
+    }
+    return NO;
+}
+
+static BOOL DKChatTopStreakSubtreeAnimating(UIView *view) {
+    if (!view) return NO;
+    if (DKChatInputIsKind(view, @"AWEIMStreakFlameView")) return DKChatTopLayerTreeAnimating(view);
+    for (UIView *child in view.subviews) {
+        if (DKChatTopStreakSubtreeAnimating(child)) return YES;
+    }
+    return NO;
+}
+
+// 火花提示动画期间不跟随标题栈重排：动画改火花的实时尺寸，同步按动画中的尺寸重算胶囊和落点，
+// 两边互相追，火花看起来就一直自己动。已有布局时跳过这一轮，等动画停了再同步；
+// 显式同步（刷新、原生布局后重排）不受影响。
+static BOOL DKChatTopShouldSkipFlameSync(AWENavigationBar *bar) {
+    DKChatTopLayout *layout = objc_getAssociatedObject(bar, &kDKChatTopLayoutKey);
+    return layout && layout.slots && DKChatTopStreakSubtreeAnimating(bar);
 }
 
 void DKChatTopBarRefresh(void) {
@@ -640,7 +670,7 @@ static void DKChatTopPageSync(UIViewController *host) {
 // 通用导航也被设置页复用，以普通聊天宿主和独立 store 限定处理范围。
 %group DKChatTopGlassHooks
 %hook AWENavigationBar
-- (void)layoutSubviews { %orig; DKChatTopBarSync(self); }
+- (void)layoutSubviews { %orig; if (!DKChatTopShouldSkipFlameSync(self)) DKChatTopBarSync(self); }
 - (void)didMoveToWindow { %orig; DKChatTopBarSync(self); }
 // 居中后名称胶囊超出导航底边，槽位内的点也算在导航内。
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
@@ -671,8 +701,15 @@ static void DKChatTopPageSync(UIViewController *host) {
 - (void)p_updateUI { %orig; DKChatTopSyncAncestorBar(self); }
 %end
 // 火花提示动画与在线文字变化只重排标题栈，不一定经过导航布局。
+// 火花动画期间不同步：动画改火花的实时尺寸，同步按动画中的尺寸重算，
+// 两边互相追，火花看起来就一直自己动；等动画停了再同步。
 %hook AWEIMMessageListNaviBarTitleView
-- (void)layoutSubviews { %orig; DKChatTopSyncAncestorBar(self); }
+- (void)layoutSubviews {
+    %orig;
+    AWENavigationBar *bar = DKChatTopAncestorBar(self);
+    if (bar && DKChatTopShouldSkipFlameSync(bar)) return;
+    DKChatTopSyncAncestorBar(self);
+}
 %end
 %hook DKChatGroupEntryBar
 - (void)collectionView:(UICollectionView *)collectionView didSelectItemAtIndexPath:(NSIndexPath *)path {
