@@ -57,12 +57,12 @@ static const long long kDKPlusButtonType = 2;
 static const CGFloat kDKTitleFontSize = 15.0;
 // 胶囊与拍摄键之间的间距。
 static const CGFloat kDKPlusKeyGap = 12.0;
-// 拍摄图标在圆键内的四周留白。
-static const CGFloat kDKPlusIconInset = 14.0;
+// 拍摄图标在圆键内的四周留白（62pt 圆键里画 40pt，与单图标同大）。
+static const CGFloat kDKPlusIconInset = 11.0;
 // 自定义图标本身就是一枚圆，只留一圈窄边把它嵌进圆键，不需要给字形留呼吸空间。
 static const CGFloat kDKPlusIconCustomInset = 7.0;
-// 照相机图标（新图标 / 新双色图标）在 62pt 圆键里画 32pt，网格四周已留白。
-static const CGFloat kDKPlusIconCameraInset = 15.0;
+// 照相机图标（新图标 / 新双色图标）在 62pt 圆键里画 40pt，与单图标同大，网格四周已留白。
+static const CGFloat kDKPlusIconCameraInset = 11.0;
 // 底栏样式「单图标」的图标边长；「图标+文字」为 24pt 图标加 10pt 文字。
 // 单图标 26pt 时比 62pt 拍摄圆键小一半、视觉不对称，放到 40pt 与拍照键平衡（胶囊高 62pt，放得下）。
 static const CGFloat kDKItemIconSide = 40.0;

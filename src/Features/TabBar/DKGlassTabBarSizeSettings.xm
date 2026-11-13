@@ -30,7 +30,7 @@ static AWESettingItemModel *DKGlassTabBarSizeItem(NSString *key, NSString *title
     });
     DKSettingsRegister(DKKeyGlassTabBarPlusSize, ^AWESettingItemModel *{
         return DKGlassTabBarSizeItem(DKKeyGlassTabBarPlusSize, @"拍摄键大小",
-            @"65% 为默认直径（约 40pt，与单图标统一）。",
+            @"100% 为默认直径。",
             @"调整右侧拍摄圆键的直径，图标随之缩放；圆键底边离屏幕底边的距离不变。需开启「悬浮玻璃底栏」。");
     });
 }
