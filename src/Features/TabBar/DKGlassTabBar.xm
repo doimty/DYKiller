@@ -64,7 +64,8 @@ static const CGFloat kDKPlusIconCustomInset = 7.0;
 // 照相机图标（新图标 / 新双色图标）在 62pt 圆键里画 32pt，网格四周已留白。
 static const CGFloat kDKPlusIconCameraInset = 15.0;
 // 底栏样式「单图标」的图标边长；「图标+文字」为 24pt 图标加 10pt 文字。
-static const CGFloat kDKItemIconSide = 26.0;
+// 单图标 26pt 时比 62pt 拍摄圆键小一半、视觉不对称，放到 40pt 与拍照键平衡（胶囊高 62pt，放得下）。
+static const CGFloat kDKItemIconSide = 40.0;
 static const CGFloat kDKItemIconTextSide = 24.0;
 // 收缩后未读红点的直径（100% 时），随宿主视图一起缩放。
 static const CGFloat kDKCollapseDotSide = 10.0;

@@ -157,7 +157,9 @@ void DKChatInputGlassApply(id layout, BOOL clear, UIUserInterfaceStyle style) {
         UIViewController *input = DKChatInputController(layout);
         UIView *plate = DKChatInputObjectIvar(layout, "_textViewBackgroundView");
         if (!input || !plate || CGRectIsEmpty(plate.bounds)) {
-            DKChatInputGlassRestore(layout);
+            // 背景板瞬时为空（打字时输入栏重建）时只跳过这一次，不删 store：
+            // 删 store 会把原生 blur 放回来、输入行变磨砂，要等下一次同步才回来。
+            // 离页还原由 viewDidDisappear 的 DKChatInputRestore 单独负责。
             return;
         }
         DKChatGlassStore *store = [DKChatGlassStore storeForOwner:layout create:YES];
