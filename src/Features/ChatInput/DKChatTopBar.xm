@@ -620,8 +620,13 @@ static AWENavigationBar *DKChatTopAncestorBar(UIView *view) {
     return nil;
 }
 
+static BOOL DKChatTopShouldSkipFlameSync(AWENavigationBar *bar);
+
 static void DKChatTopSyncAncestorBar(UIView *view) {
     AWENavigationBar *bar = DKChatTopAncestorBar(view);
+    // 上游 0.7.2 新增的 UIStackView hook 也走这里：动画期间同样跳过，
+    // 否则火花重排会绕过 9bee9b1 在标题视图入口设的关卡，重新开始追尺寸。
+    if (bar && DKChatTopShouldSkipFlameSync(bar)) return;
     if (bar) DKChatTopBarSync(bar);
 }
 
