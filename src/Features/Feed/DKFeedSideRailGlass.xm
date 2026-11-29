@@ -39,8 +39,11 @@ static NSString *const kDKMusicCoverClass = @"AWEMusicCoverButton";
 static NSString *const kDKListenFeedClass = @"AWEPlayInteractionListenFeedView";
 static NSString *const kDKLeftAnchorClass = @"AWEFeedAnchorContainerView";
 
-// 图标圆盘每侧留白：62pt 圆键里画 40pt 图标的 11pt 惯例，圆盘比图标大一圈。
-static const CGFloat kDKDiscPadding = 11.0;
+// 图标圆盘每侧留白。0.7.8：62pt 圆键里画 40pt 图标的 11pt 惯例搬到互动栏太大了——
+// 右栏各行是抖音定好的紧凑行距（图标 + 下方计数 + 行间距），62pt 圆盘占满行高、上下
+// 只剩一点空隙，计数被挤在两盘之间；改 6pt（52pt 圆盘，与音乐/玩同款胶囊同宽），
+// 圆盘与计数之间留出呼吸空间，图标仍是视觉中心。
+static const CGFloat kDKDiscPadding = 6.0;
 // 头像圆盘每侧留白：头像本身已是圆形，只留一圈窄边。
 static const CGFloat kDKAvatarPadding = 4.0;
 // 音乐/玩同款胶囊每侧留白。
