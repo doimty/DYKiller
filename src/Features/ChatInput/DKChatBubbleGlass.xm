@@ -260,38 +260,90 @@ static void DKChatBubbleAudioSync(UIView *audioView) {
 // 真机树已证实：41.3.0 的 "i阿离：我的视频呢" 就是这样的行（圆角 8 的 gesture 行 +
 // UILabel，文字是带白色前景色的 attributed string——label.textColor 本身是深色 60%，
 // 只改 textColor 没用，必须重建 attributed string，setTextColor 已做这件事）。
-// 从气泡容器出发，找它的兄弟行里像引用行的：含文字标签、有圆角或底色、比 Cell 窄、
-// 不含渐变视图（不是气泡容器）、不是头像、不是裸时间戳标签。用同一个仓库记恢复值，
-// 与气泡同生同灭；颜色与主消息同侧同色，未设色时默认黑字（玻璃亮底上白字看不清）。
-static void DKChatBubbleSyncQuoteRow(UIView *container, DKChatGlassStore *store, UIColor *textColor, BOOL glassOn) {
-    if (!container || !store) return;
-    UIColor *quoteColor = textColor ?: (glassOn ? UIColor.blackColor : nil);
-    if (!quoteColor) return;
-    UIView *parent = container.superview;
-    if (!parent) return;
+// 内联引用行的结构签名（0.7.10）：纯 AWEIMGestureView + UILabel 的兄弟行，不走任何
+// LSIM/AWEIM 引用卡类。0.7.8 device tree 证明：引用行 AWEIMGestureView {{56,56},{167,32}}、
+// 背景 rgba(0.0863,0.0941,0.1373,0.5)、cornerRadius 8、子 UILabel {{12,6},{145,20}}，
+// 是气泡容器的兄弟行。特征：圆角或半透明底色、比 Cell 窄、含文字标签（或语音视图）、
+// 兄弟里含渐变（即与气泡容器同级）、不是头像、不是裸时间戳。
+static BOOL DKChatBubbleIsInlineQuoteRow(UIView *view) {
+    if (!view || CGRectIsEmpty(view.bounds)) return NO;
+    Class gestureClass = NSClassFromString(@"AWEIMGestureView");
+    if (!gestureClass || ![view isKindOfClass:gestureClass]) return NO;
+    if (!DKChatBubbleIsChatView(view)) return NO;
+    if (view.hidden || view.alpha <= 0.01) return NO;
+    // 圆角或底色：pill 特征。
+    BOOL pillLike = view.layer.cornerRadius > 0.0;
+    if (!pillLike) {
+        UIColor *bg = view.backgroundColor;
+        pillLike = bg && CGColorGetAlpha(bg.CGColor) > 0.1;
+    }
+    if (!pillLike) return NO;
+    // 比 Cell 窄（排除 440 宽的整行手势容器）。
     Class cellClass = NSClassFromString(@"AWEIMReusableCommonCell");
-    UIView *cell = container;
+    UIView *cell = view;
     for (NSInteger i = 0; i < 8 && cell && !(cellClass && [cell isKindOfClass:cellClass]); i++) cell = cell.superview;
     CGFloat cellWidth = cell ? CGRectGetWidth(cell.bounds) : 0;
-    Class avatarClass = NSClassFromString(@"AWEIMMessageAvatarView");
+    if (cellWidth > 0 && CGRectGetWidth(view.bounds) >= cellWidth * 0.9) return NO;
+    // 含文字标签或语音视图（否则不是引用行，可能是别的 pill）。
+    NSMutableArray *rowLabels = [NSMutableArray array];
+    DKChatBubbleCollectLabels(view, 3, rowLabels);
+    if (rowLabels.count == 0) {
+        Class audioClass = NSClassFromString(@"AWEIMAudioContentView");
+        if (!audioClass || !DKChatBubbleFindViewOfClass(view, audioClass, 4)) return NO;
+    }
+    // 兄弟里必须有气泡容器（含渐变）——引用行与气泡容器同级。
+    UIView *parent = view.superview;
+    if (!parent) return NO;
+    for (UIView *sibling in parent.subviews) {
+        if (sibling == view) continue;
+        if (DKChatBubbleFindGradient(sibling, 3)) return YES;
+    }
+    return NO;
+}
+
+// 引用行的唯一宿主（0.7.10）：以行本身为仓库宿主，玻璃 + 文字变色同属一个仓库，
+// 避免渐变分支仓库与行仓库双重管理同一标签导致恢复值错乱。玻璃放进行父视图第 0 层
+// （行背后），半径取行的圆角（8）；文字跟主消息同侧同色，未设色默认黑字（玻璃亮底上
+// 白字看不清）。语音行里的语音视图（AWEIMAudioContentView）由已有的 AudioSync 管，
+// 这里只贴玻璃 + 改文字，不碰语音元素，避免双仓库。
+static void DKChatBubbleQuoteRowSync(UIView *row) {
+    if (!row) return;
+    if (!DKChatBubbleIsInlineQuoteRow(row)) return;
+    BOOL glassOn = DKPrefBool(DKKeyChatBubbleGlass);
+    UIColor *textColor = DKChatBubbleTextColorForSide(row);
+    UIColor *color = textColor ?: (glassOn ? UIColor.blackColor : nil);
+    if (!glassOn && !color) {  // 玻璃关且无指定色：拆掉旧仓库（恢复原生深 pill + 白字）
+        [DKChatGlassStore removeStoreForOwner:row];
+        return;
+    }
+    DKChatGlassStore *store = [DKChatGlassStore storeForOwner:row create:YES];
+    if (!store || store.syncing) return;
+    [store beginWithClear:DKPrefBool(DKKeyChatInputGlassClear) style:row.traitCollection.userInterfaceStyle];
+    if (glassOn) {
+        [store clearBackingOfView:row];
+        [store clearShadowOfView:row];
+        DKChatBubbleClearOpaqueBackings(store, row, 3);
+        CGFloat radius = row.layer.cornerRadius > 0 ? row.layer.cornerRadius : 8.0;
+        if (row.superview) {
+            DKChatBubblePlaceGlassOnce(store, row, row.superview, row.frame, radius);
+        }
+    }
+    if (color) {
+        NSMutableArray *rowLabels = [NSMutableArray array];
+        DKChatBubbleCollectLabels(row, 3, rowLabels);
+        for (id rowLabel in rowLabels) [store setTextColor:color forLabel:rowLabel];
+    }
+    [store end];
+}
+
+// 从气泡容器出发，把兄弟行里的内联引用行交给 DKChatBubbleQuoteRowSync（行自有仓库）。
+static void DKChatBubbleSyncSiblingQuoteRows(UIView *container) {
+    if (!container) return;
+    UIView *parent = container.superview;
+    if (!parent) return;
     for (UIView *sibling in parent.subviews) {
         if (sibling == container) continue;
-        if (sibling.hidden || sibling.alpha <= 0.01) continue;
-        if (CGRectIsEmpty(sibling.bounds)) continue;
-        if ([sibling isKindOfClass:UILabel.class]) continue;  // 裸标签（时间戳）不是引用行
-        if (avatarClass && [sibling isKindOfClass:avatarClass]) continue;
-        if (cellWidth > 0 && CGRectGetWidth(sibling.bounds) >= cellWidth * 0.9) continue;
-        if (DKChatBubbleFindGradient(sibling, 3)) continue;  // 含渐变的是气泡容器
-        // 引用行是 pill：有圆角，或有不透明底色。
-        BOOL pillLike = sibling.layer.cornerRadius > 0.0;
-        if (!pillLike) {
-            UIColor *bg = sibling.backgroundColor;
-            pillLike = bg && CGColorGetAlpha(bg.CGColor) > 0.1;
-        }
-        if (!pillLike) continue;
-        NSMutableArray *rowLabels = [NSMutableArray array];
-        DKChatBubbleCollectLabels(sibling, 3, rowLabels);
-        for (id rowLabel in rowLabels) [store setTextColor:quoteColor forLabel:rowLabel];
+        if (DKChatBubbleIsInlineQuoteRow(sibling)) DKChatBubbleQuoteRowSync(sibling);
     }
 }
 
@@ -355,7 +407,7 @@ static void DKChatBubbleSync(UIView *view) {
                 if (!glassOn || imageBubble) gDKChatBubbleDiagLastReason = @"text-only";
             }
             // 内联引用行（0.7.9）：与气泡同条消息的引用行文字也跟随该侧色。
-            DKChatBubbleSyncQuoteRow(container, store, textColor, glassOn);
+            DKChatBubbleSyncSiblingQuoteRows(container);
             [store end];
             return;
         }
@@ -537,6 +589,30 @@ static void DKChatBubbleResyncVoiceInCell(UIView *cellView) {
     for (UIView *g in gradientViews) DKChatBubbleSync(g);
 }
 
+// 引用重同步（0.7.10）：接收到的消息内容（引用文字、分享标题）可能在布局钩子跑完之后才
+// 由宿主填进视图——发送方本地生成内容先于布局，所以 0.7.9 的发送侧正常、接收侧失效。
+// Cell 每次布局时把 Cell 内的引用行、分享卡、LSIM 引用卡全部重跑一遍，与已有的
+// 迟到语音转写重同步（ResyncVoiceInCell）同一模式。各同步函数均幂等。
+static BOOL DKChatBubbleIsQuoteCardView(UIView *view);
+static void DKChatBubbleCardSync(UIView *cardView);
+static void DKChatBubbleResyncQuotesInCell(UIView *cellView) {
+    if (!cellView) return;
+    Class gestureClass = NSClassFromString(@"AWEIMGestureView");
+    Class feedCardClass = NSClassFromString(@"AWEIMShareFeedCardView");
+    NSMutableArray *stack = [NSMutableArray arrayWithObject:cellView];
+    while (stack.count) {
+        UIView *v = stack.lastObject; [stack removeLastObject];
+        if (gestureClass && [v isKindOfClass:gestureClass]) {
+            if (DKChatBubbleIsInlineQuoteRow(v)) DKChatBubbleQuoteRowSync(v);
+        } else if (feedCardClass && [v isKindOfClass:feedCardClass]) {
+            DKChatBubbleFeedCardSync(v);
+        } else if (DKChatBubbleIsQuoteCardView(v)) {
+            DKChatBubbleCardSync(v);
+        }
+        for (UIView *s in v.subviews) [stack addObject:s];
+    }
+}
+
 // 复用残留的正确清法：只摘“源头已不在本 Cell 里”的玻璃。上一条消息的视图被宿主拆掉后，
 // 它的玻璃就成了无主的空框；活着的玻璃源头还在 Cell 里，绝不能碰——复用配置时表情包
 // 那路同步不一定再跑（纯色分支只靠 presenter updateView，复用配置不一定调它），
@@ -671,6 +747,14 @@ static void DKChatBubbleCardSync(UIView *cardView) {
             NSMutableArray *quoteLabels = [NSMutableArray array];
             DKChatBubbleCollectLabels(cardView, 5, quoteLabels);
             for (id quoteLabel in quoteLabels) [store setTextColor:quoteColor forLabel:quoteLabel];
+            // 引用语音（LSIMMessageReplyReferenceAudioContentView，40.9.0 二进制已证实
+            // 有 _audioIconImageView）：播放图标不是文字，CollectLabels 够不着；玻璃亮底
+            // 上白图标看不清，跟文字同色 tint。无此 ivar 的卡类 valueForKey 返回 nil，跳过。
+            id audioIcon = nil;
+            @try { audioIcon = [cardView valueForKey:@"audioIconImageView"]; } @catch (NSException *e) { audioIcon = nil; }
+            if ([audioIcon isKindOfClass:UIImageView.class]) {
+                [store setIconTemplateTint:quoteColor forImageView:audioIcon];
+            }
         }
         [store end];
     } else {
@@ -817,8 +901,19 @@ static NSString *DKChatBubbleDiagReport(void) {
 // 分享卡直挂（0.7.9）：AWEIMShareFeedCardView 只换标题色，不动卡片本身。
 // 方法只用 UIView 自带的 didMoveToSuperview/setFrame:/layoutSubviews，
 // 宿主在 configWithViewModel: 里改标题后会触发布局，同步随即重跑。
+// 0.7.10：接收侧标题在布局钩子跑完后才由 configWithViewModel: 填进（发送侧本地
+// 内容先于布局，所以发送侧正常、接收侧失效），故直接挂 configWithViewModel: 与
+// configTitleLabel:（41.3.0 真机头文件已证实两方法存在），%orig 之后重跑同步。
 %group DKChatBubbleFeedCardHooks
 %hook DKChatBubbleFeedCardView
+- (void)configWithViewModel:(id)viewModel {
+    %orig;
+    DKChatBubbleFeedCardSync((UIView *)self);
+}
+- (void)configTitleLabel:(id)title {
+    %orig;
+    DKChatBubbleFeedCardSync((UIView *)self);
+}
 - (void)didMoveToSuperview {
     %orig;
     UIView *cardSelf = (UIView *)self;
@@ -832,6 +927,25 @@ static NSString *DKChatBubbleDiagReport(void) {
 - (void)layoutSubviews {
     %orig;
     DKChatBubbleFeedCardSync((UIView *)self);
+}
+%end
+%end
+
+// 内联引用行直挂（0.7.10）：纯 AWEIMGestureView + UILabel 的引用行不走任何卡类，
+// 只能在行本身上挂。只挂 didMoveToSuperview 与 setFrame:（不挂 layoutSubviews，
+// 避免高频触发），行是否引用行由 DKChatBubbleIsInlineQuoteRow 的结构签名判定，
+// 非引用手势视图立即返回。接收侧内容迟到时由 Cell 布局重同步兜底。
+%group DKChatBubbleQuoteRowHooks
+%hook DKChatBubbleQuoteRowView
+- (void)didMoveToSuperview {
+    %orig;
+    UIView *rowSelf = (UIView *)self;
+    if (!rowSelf.superview) return;
+    DKChatBubbleQuoteRowSync(rowSelf);
+}
+- (void)setFrame:(CGRect)frame {
+    %orig;
+    DKChatBubbleQuoteRowSync((UIView *)self);
 }
 %end
 %end
@@ -1227,6 +1341,7 @@ static NSString *DKChatBubbleDiagReport(void) {
     %orig;
     DKChatTimeHideApply((UIView *)self);
     DKChatBubbleResyncVoiceInCell((UIView *)self);
+    DKChatBubbleResyncQuotesInCell((UIView *)self);
     DKChatBubbleStripOrphanGlass((UIView *)self);
 }
 %end
@@ -1334,6 +1449,8 @@ static NSString *DKChatBubbleDiagReport(void) {
             DKChatBubbleShareView = NSClassFromString(@"AWEIMCommentShareCommentBubleView"));
         %init(DKChatBubbleFeedCardHooks,
             DKChatBubbleFeedCardView = NSClassFromString(@"AWEIMShareFeedCardView"));
+        %init(DKChatBubbleQuoteRowHooks,
+            DKChatBubbleQuoteRowView = NSClassFromString(@"AWEIMGestureView"));
         %init(DKChatBubbleCardQuoteMediaHooks,
             DKChatBubbleCardQuoteMedia = NSClassFromString(@"AWEIMMessageQuoteMediaView"));
         %init(DKChatBubbleCardQuoteReplyHooks,
