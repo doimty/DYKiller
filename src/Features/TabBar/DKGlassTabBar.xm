@@ -793,7 +793,9 @@ static BOOL DKGlassSyncItems(UITabBarController *controller, NSArray *buttons) {
     for (id button in buttons) {
         UIView *view = [button isKindOfClass:UIView.class] ? button : nil;
         // 源按钮的 opacity 会被本功能置零，不能作为存在性信号；显隐与父视图关系保留原始语义。
-        if (!view || view.isHidden || !view.superview) continue;
+        // 0.7.8：移除钩子的意图标记（kDKRemovalOriginalHiddenKey）也算隐藏——防 setHidden:
+        // 被子类旁路时标记已在、hidden 还没落下，玻璃底栏把朋友照原样镜像出来。
+        if (!view || view.isHidden || !view.superview || DKTabBarRemovalHides(button)) continue;
 
         if ([DKGlassValue(button, @"type") longLongValue] == kDKPlusButtonType) {
             plus = view;

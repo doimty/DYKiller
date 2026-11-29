@@ -16,6 +16,7 @@
 //
 
 #import "DKTabBarRemoval.h"
+#import "DKTabBarAppearance.h"
 #import "DouyinHeaders.h"
 #import "DKKeys.h"
 #import "DKUtils.h"
@@ -82,7 +83,35 @@ NSInteger DKTabBarRemovedCount(void) {
     return count;
 }
 
+// 按钮可见标题：innerView 的 label 文本（与玻璃底栏取标题同一路），退回 currentTitleText、
+// accessibilityLabel。0.7.8：type → tabID 映射在当前抖音版本里可能不含该 type（或返回的 ID
+// 与设置表对不上），朋友页就此漏掉——标题是第二路身份，不依赖映射表。
+static NSString *DKTabBarButtonTitleText(id button) {
+    id inner = DKRemovalValue(button, @"innerView");
+    NSString *text = DKRemovalValue(DKRemovalValue(inner, @"label"), @"text");
+    if (text.length > 0) return text;
+    NSString *current = DKRemovalValue(inner, @"currentTitleText");
+    if (current.length > 0) return current;
+    NSString *label = [button isKindOfClass:UIView.class] ? [(UIView *)button accessibilityLabel] : nil;
+    return label.length > 0 ? label : nil;
+}
+
+// 标题 → tabID：默认标题（朋友/商城/消息/我/拍摄）或该 tabID 的自定义标题都认。
+// 只认设置表里的可移除 ID；非移除 tab（如首页）的标题不在此列。
+static NSString *DKTabBarTabIDForTitle(NSString *title) {
+    if (title.length == 0) return nil;
+    for (NSString *tabID in DKTabBarRemovableTabIDs()) {
+        if ([title isEqualToString:DKTabBarRemovableTitle(tabID)]) return tabID;
+        NSString *custom = DKTabBarCustomTitle(tabID);
+        if (custom && [title isEqualToString:custom]) return tabID;
+    }
+    return nil;
+}
+
 // type → tabID 是抖音启动时注册的固定对应，按 type 缓存；取不到不缓存，配置可能尚未就绪。
+// 0.7.8：映射拿不到、或拿到的 ID 不在设置表里时，按按钮可见标题兜底（朋友页的 type 在
+// 当前版本里就对不上映射表，导致移除从不生效、玻璃底栏照原样镜像出朋友）。标题只用于认
+// 可移除 ID，映射表拿到的其他 ID（首页等）原样返回。
 NSString *DKTabBarButtonTabID(id button) {
     static NSMutableDictionary<NSNumber *, NSString *> *cache;
     if (!cache) cache = [NSMutableDictionary dictionary];
@@ -95,13 +124,33 @@ NSString *DKTabBarButtonTabID(id button) {
     Class mapClass = NSClassFromString(kDKTabMapClass);
     SEL shared = NSSelectorFromString(kDKTabMapShared);
     SEL lookup = NSSelectorFromString(kDKTabMapLookup);
-    if (![mapClass respondsToSelector:shared]) return nil;
-    id map = ((id (*)(id, SEL))objc_msgSend)(mapClass, shared);
-    if (![map respondsToSelector:lookup]) return nil;
-    id value = ((id (*)(id, SEL, long long))objc_msgSend)(map, lookup, type.longLongValue);
-    if (![value isKindOfClass:NSString.class] || [value length] == 0) return nil;
-    cache[type] = value;
-    return value;
+    if ([mapClass respondsToSelector:shared]) {
+        id map = ((id (*)(id, SEL))objc_msgSend)(mapClass, shared);
+        if ([map respondsToSelector:lookup]) {
+            id value = ((id (*)(id, SEL, long long))objc_msgSend)(map, lookup, type.longLongValue);
+            if ([value isKindOfClass:NSString.class] && [value length] > 0) {
+                // 映射表拿到的 ID 若在设置表里，直接用；否则按标题兜底。
+                if (DKTabBarRemovableTitle(value)) {
+                    cache[type] = value;
+                    return value;
+                }
+                NSString *titleTabID = DKTabBarTabIDForTitle(DKTabBarButtonTitleText(button));
+                if (titleTabID) {
+                    cache[type] = titleTabID;
+                    return titleTabID;
+                }
+                cache[type] = value;
+                return value;
+            }
+        }
+    }
+    // 映射表没拿到：按标题兜底；标题也认不出才返回 nil（不缓存，等配置就绪再试）。
+    NSString *titleTabID = DKTabBarTabIDForTitle(DKTabBarButtonTitleText(button));
+    if (titleTabID) {
+        cache[type] = titleTabID;
+        return titleTabID;
+    }
+    return nil;
 }
 
 BOOL DKTabBarRemovalHides(id button) {
