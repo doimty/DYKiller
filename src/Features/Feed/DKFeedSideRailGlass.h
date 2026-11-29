@@ -11,6 +11,7 @@
 #import <UIKit/UIKit.h>
 
 @class AWEElementStackView;
+@class AWEFeedVideoButton;
 
 #ifdef __cplusplus
 extern "C" {
@@ -24,6 +25,10 @@ void DKFeedSideRailGlassApplyStack(AWEElementStackView *stack);
 
 /// 设置改变后立即刷新已见过的右侧互动栈。
 void DKFeedSideRailGlassRefresh(void);
+
+/// 按钮换图后重同步所在行（0.7.11）：点赞态切换只触发按钮自身布局，不一定触发栈布局；
+/// 由已有的 AWEFeedVideoButton layoutSubviews 钩子调用。图片没变时直接返回。
+void DKFeedSideRailGlassResyncButtonRow(AWEFeedVideoButton *button);
 
 #ifdef __cplusplus
 }

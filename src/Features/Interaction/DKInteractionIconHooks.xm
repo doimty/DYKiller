@@ -1,5 +1,6 @@
 #import "DKInteractionIcons.h"
 #import "DKInteractionIconAssets.h"
+#import "DKFeedSideRailGlass.h"
 #import "DKUtils.h"
 #import "DouyinHeaders.h"
 #import "DKSVGImage.h"
@@ -113,7 +114,14 @@ NSDictionary *DKInteractionIconsStatus(void) {
 
 %hook AWEFeedVideoButton
 - (void)didMoveToWindow { %orig; DKIconApply(self); }
-- (void)layoutSubviews { %orig; DKIconApply(self); }
+- (void)layoutSubviews {
+    %orig;
+    DKIconApply(self);
+    // 0.7.11：点赞态切换换图后，右侧圆盘要跟着重同步（换图只触发按钮自身布局，
+    // 不一定触发栈布局）。放这里是复用已有的 hook——Logos 同名 hook 会撞符号，
+    // 不在互动栏文件里另开一组。图片没变时 ResyncButtonRow 内部直接返回。
+    DKFeedSideRailGlassResyncButtonRow(self);
+}
 - (void)setImage:(UIImage *)image {
     DKInteractionIconState *state = DKIconBeginWrite(self);
     %orig;
