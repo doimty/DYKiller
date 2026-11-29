@@ -385,6 +385,14 @@ static void DKChatBubbleShareSync(UIView *bubbleView) {
                          : (bubbleView.layer.cornerRadius > 0.0 ? bubbleView.layer.cornerRadius : 16.0);
         UIVisualEffectView *glass = DKChatBubblePlaceGlassOnce(store, bgView, bgView.superview, bgView.frame, radius);
         gDKChatBubbleDiagShareLastReason = glass ? @"share-ok" : @"glass-nil";
+        // 分享卡文字跟随该侧文字色：卡片原生是深底白字，玻璃化后底变亮，白字看不清；
+        // 跟随该侧文字色，未设时默认黑字。标题（UILabel）与副标题（YYLabel）都在标签容器里。
+        // 之前这里只做玻璃不换色，分享图文卡的白字直接留在亮玻璃上——0.7.7 的 bug。
+        UIColor *shareColor = DKChatBubbleTextColorForSide(bubbleView);
+        if (!shareColor) shareColor = UIColor.blackColor;
+        NSMutableArray *shareLabels = [NSMutableArray array];
+        DKChatBubbleCollectLabels(bubbleView, 4, shareLabels);
+        for (id shareLabel in shareLabels) [store setTextColor:shareColor forLabel:shareLabel];
         [store end];
     } else {
         gDKChatBubbleDiagShareLastReason = @"not-ios26";
@@ -512,6 +520,35 @@ static void DKChatTimeHideRefreshVisible(void) {
     }
 }
 
+// 引用类族判定：走卡片同步的引用视图（回复引用、引用媒体、底部引用、Feed 引用等），
+// 文字都要跟随该侧文字色。顶部提示条 / 共用 Cell 也走卡片同步，但它们不是引用，文字不动，
+// 所以这里只认引用类，不按“进了卡片同步”一刀切。类名解析是 nil 安全的：
+// 当前抖音版本里不存在的类返回 nil，不影响其它类的判定。
+static BOOL DKChatBubbleIsQuoteCardView(UIView *view) {
+    if (!view) return NO;
+    static NSArray<NSString *> *quoteClasses = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        quoteClasses = @[
+            @"LSIMMessageReplyReferenceAudioContentView",
+            @"LSIMMessageReplyReferenceTextContentView",
+            @"LSIMMessageReplyReferenceMediaContentView",
+            @"AWEIMMessageQuoteMediaView",
+            @"AWEIMQuoteReplyStyleContentView",
+            @"AWEIMBottomQuoteCommonView",
+            @"AWEIMFeedReplyQuoteMediaView",
+            @"AWEIMFeedExternalRefQuoteMediaView",
+            @"AWEIMQuoteImageContentView",
+            @"_TtC13AWEFormatImpl16MessageQuoteView",
+        ];
+    });
+    for (NSString *name in quoteClasses) {
+        Class cls = NSClassFromString(name);
+        if (cls && [view isKindOfClass:cls]) return YES;
+    }
+    return NO;
+}
+
 static void DKChatBubbleCardSync(UIView *cardView) {
     if (@available(iOS 26.0, *)) {
         if (!cardView) { gDKChatBubbleDiagCardLastReason = @"nil-view"; return; }
@@ -551,15 +588,18 @@ static void DKChatBubbleCardSync(UIView *cardView) {
                 DKChatBubblePlaceGlassOnce(store, container, container.superview, container.frame, rowRadius);
             }
         }
-        // 引用 pill（语音/文字/媒体）：原生是白字，玻璃化后底变亮，白字看不清；跟随该侧文字色，未设时默认黑字。
-        if ([cardView isKindOfClass:NSClassFromString(@"LSIMMessageReplyReferenceAudioContentView")] ||
-            [cardView isKindOfClass:NSClassFromString(@"LSIMMessageReplyReferenceTextContentView")] ||
-            [cardView isKindOfClass:NSClassFromString(@"LSIMMessageReplyReferenceMediaContentView")]) {
-            UIColor *pillColor = DKChatBubbleTextColorForSide(cardView);
-            if (!pillColor) pillColor = UIColor.blackColor;
-            NSMutableArray *pillLabels = [NSMutableArray array];
-            DKChatBubbleCollectLabels(cardView, 3, pillLabels);
-            for (id pillLabel in pillLabels) [store setTextColor:pillColor forLabel:pillLabel];
+        // 引用文字跟随该侧文字色：引用视图的文字（发送者名 + 引用内容）与主消息同侧同色；
+        // 未设色时默认黑字（引用原生是白字，玻璃化后底变亮，白字看不清）。
+        // 只认引用类族：顶部提示条 / 共用 Cell 也走卡片同步，但它们不是引用，文字不动。
+        // 深度 5：底部引用是容器，文字标签嵌在内层容器里，3 层够不着。
+        // 之前只认 3 个 LSIM 类，AWEIM 的引用样式（QuoteReplyStyle 等）走卡片同步却不换色，
+        // 引用行一直留白字——这就是 0.7.7 的 bug。
+        if (DKChatBubbleIsQuoteCardView(cardView)) {
+            UIColor *quoteColor = DKChatBubbleTextColorForSide(cardView);
+            if (!quoteColor) quoteColor = UIColor.blackColor;
+            NSMutableArray *quoteLabels = [NSMutableArray array];
+            DKChatBubbleCollectLabels(cardView, 5, quoteLabels);
+            for (id quoteLabel in quoteLabels) [store setTextColor:quoteColor forLabel:quoteLabel];
         }
         [store end];
     } else {
@@ -945,6 +985,28 @@ static NSString *DKChatBubbleDiagReport(void) {
 %end
 %end
 
+// 引用文字后到：宿主在 updateWithModel:/updateWithProps: 里重建引用文字的 attributedText，
+// 那次重建若发生在布局钩子之后、又没触发新的布局，刚换过的色会被白字盖回来；
+// 更新方法跑完立刻再同步一次，正好盖住这次重建。同步本身幂等（不叠玻璃、不改尺寸），
+// 空 bounds 或同步进行中时按原有保护直接返回，不碰业务逻辑。
+%group DKChatBubbleQuoteTextUpdateHooks
+%hook DKChatBubbleQuoteTextUpdate
+- (void)updateWithModel:(id)model {
+    %orig;
+    DKChatBubbleCardSync((UIView *)self);
+}
+%end
+%end
+
+%group DKChatBubbleQuoteReplyTextUpdateHooks
+%hook DKChatBubbleQuoteReplyTextUpdate
+- (void)updateWithProps:(id)props {
+    %orig;
+    DKChatBubbleCardSync((UIView *)self);
+}
+%end
+%end
+
 %group DKChatBubbleCardTopTipHooks
 %hook DKChatBubbleCardTopTip
 - (void)didMoveToSuperview {
@@ -1197,6 +1259,10 @@ static NSString *DKChatBubbleDiagReport(void) {
             DKChatBubbleCardTextQuote = NSClassFromString(@"LSIMMessageReplyReferenceTextContentView"));
         %init(DKChatBubbleCardMediaQuoteHooks,
             DKChatBubbleCardMediaQuote = NSClassFromString(@"LSIMMessageReplyReferenceMediaContentView"));
+        %init(DKChatBubbleQuoteTextUpdateHooks,
+            DKChatBubbleQuoteTextUpdate = NSClassFromString(@"LSIMMessageReplyReferenceTextContentView"));
+        %init(DKChatBubbleQuoteReplyTextUpdateHooks,
+            DKChatBubbleQuoteReplyTextUpdate = NSClassFromString(@"AWEIMQuoteReplyStyleContentView"));
         %init(DKChatBubbleCardTopTipHooks,
             DKChatBubbleCardTopTip = NSClassFromString(@"IESIMConversationSwiftImpl.IESIMMultiTopFloatingTipsCollectionViewGeneralCell"));
         %init(DKChatBubbleCardCommunalHooks,
