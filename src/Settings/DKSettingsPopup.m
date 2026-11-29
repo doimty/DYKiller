@@ -6,14 +6,11 @@
 
 #import "DKSettingsInternal.h"
 
-static NSString *const kDKAuthorName   = @"Hierarch";
+static NSString *const kDKAuthorName   = @"doimty";
 static NSString *const kDKAuthorRole   = @"DYKiller 作者";
-static NSString *const kDKAuthorHandle = @"@Hierarch";
+static NSString *const kDKAuthorHandle = @"@doimty";
 static NSString *const kDKRepoTitle    = @"GitHub · DYKiller";
-static NSString *const kDKRepoURL      = @"https://github.com/HierarchThurs/DYKiller";
-static NSString *const kDKTelegramName  = @"Telegram";
-static NSString *const kDKTelegramTitle = @"t.me/DYKiller";
-static NSString *const kDKTelegramURL   = @"https://t.me/DYKiller";
+static NSString *const kDKRepoURL      = @"https://github.com/doimty/DYKiller";
 
 static UIColor *DKDynamicColor(UIColor *light, UIColor *dark) {
     return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *trait) {
@@ -285,11 +282,9 @@ static UIImageView *DKSymbol(NSString *name, NSString *fallback, CGFloat size, U
     UILabel *name = DKLabel(kDKAuthorName, [UIFont systemFontOfSize:19.0 weight:UIFontWeightSemibold], text);
     UILabel *role = DKLabel(kDKAuthorRole, [UIFont systemFontOfSize:13.0], sub);
 
-    // 仓库行与 Telegram 行。
+    // 仓库行。
     DKSettingsPressRow *repo = [self dk_linkRowWithSymbol:@"chevron.left.forwardslash.chevron.right" fallback:@"link"
                                                     title:kDKAuthorHandle subtitle:kDKRepoTitle url:kDKRepoURL];
-    DKSettingsPressRow *telegram = [self dk_linkRowWithSymbol:@"paperplane" fallback:@"link"
-                                                        title:kDKTelegramName subtitle:kDKTelegramTitle url:kDKTelegramURL];
 
     UIView *separator = [[UIView alloc] init];
     separator.backgroundColor = line;
@@ -302,7 +297,7 @@ static UIImageView *DKSymbol(NSString *name, NSString *fallback, CGFloat size, U
     close.translatesAutoresizingMaskIntoConstraints = NO;
     [close addTarget:self action:@selector(dk_close) forControlEvents:UIControlEventTouchUpInside];
 
-    for (UIView *view in @[ name, role, repo, telegram, separator, close ]) [self addSubview:view];
+    for (UIView *view in @[ name, role, repo, separator, close ]) [self addSubview:view];
 
     [NSLayoutConstraint activateConstraints:@[
         [self.widthAnchor constraintEqualToConstant:300.0],
@@ -314,11 +309,8 @@ static UIImageView *DKSymbol(NSString *name, NSString *fallback, CGFloat size, U
         [repo.topAnchor constraintEqualToAnchor:role.bottomAnchor constant:20.0],
         [repo.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:16.0],
         [repo.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-16.0],
-        [telegram.topAnchor constraintEqualToAnchor:repo.bottomAnchor constant:20.0],
-        [telegram.leadingAnchor constraintEqualToAnchor:repo.leadingAnchor],
-        [telegram.trailingAnchor constraintEqualToAnchor:repo.trailingAnchor],
 
-        [separator.topAnchor constraintEqualToAnchor:telegram.bottomAnchor constant:20.0],
+        [separator.topAnchor constraintEqualToAnchor:repo.bottomAnchor constant:20.0],
         [separator.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
         [separator.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
         [separator.heightAnchor constraintEqualToConstant:1.0 / UIScreen.mainScreen.scale],
