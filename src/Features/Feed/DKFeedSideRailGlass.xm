@@ -52,6 +52,7 @@ static const CGFloat kDKMusicPadding = 6.0;
 static NSHashTable<AWEElementStackView *> *gDKFeedSideRailStacks;
 static NSHashTable<UIWindowScene *> *gDKFeedSideRailScenes;
 static char kDKFeedSideRailRowStateKey;
+static char kDKFeedSideRailButtonImageKey;
 
 #pragma mark - 取值
 
@@ -313,12 +314,16 @@ static NSArray<DKFeedSideRailTarget *> *DKFeedSideRailCollectTargets(UIView *row
 @end
 
 static void DKFeedSideRailSyncRow(UIView *row) API_AVAILABLE(ios(26.0)) {
-    // 取消静音按钮是冷启动的瞬态行：它没有对应的圆盘目标，目标收集自然为空，
-    // 下面走 targets 为空的分支把旧玻璃撤掉；不要在这里提前返回，否则旧玻璃留得住。
+    // 功能关掉时撤掉全部玻璃并恢复（原有行为）。功能开着时目标为空不等于行里没东西：
+    // 点赞时的爆裂动画会让按钮短暂地藏起来 / 图片置空 / 尺寸归零，本轮收集不到目标，
+    // 但按钮还在行里；圆盘若跟着撤掉，动画结束、图片回来后又没有新的栈布局触发，
+    // 圆盘就永远丢了——0.7.10 点赞后概率性丢玻璃就是这么来的（布局恰好落在爆裂
+    // 窗口里才丢，所以是概率性的）。所以只撤「源已经不在这一行里」的孤儿圆盘：
+    // 源被释放（弱引用归 nil）或已移出行子树；源还在行里的短暂失联，圆盘留在上次
+    // 的 frame 上等目标回来，下一轮同步再对准。
     BOOL enabled = DKFeedSideRailGlassEnabled();
     DKFeedSideRailRowState *state = objc_getAssociatedObject(row, &kDKFeedSideRailRowStateKey);
-    NSArray<DKFeedSideRailTarget *> *targets = enabled ? DKFeedSideRailCollectTargets(row) : @[];
-    if (targets.count == 0) {
+    if (!enabled) {
         if (state) {
             for (DKGlassFlexView *glass in state.discs.allValues) [glass removeFromSuperview];
             if (!row.clipsToBounds) row.clipsToBounds = state.originalClips;
@@ -326,22 +331,30 @@ static void DKFeedSideRailSyncRow(UIView *row) API_AVAILABLE(ios(26.0)) {
         }
         return;
     }
+    NSArray<DKFeedSideRailTarget *> *targets = DKFeedSideRailCollectTargets(row);
     if (!state) {
+        if (targets.count == 0) return;
         state = [DKFeedSideRailRowState new];
         state.originalClips = row.clipsToBounds;
         state.discs = [NSMutableDictionary dictionary];
         objc_setAssociatedObject(row, &kDKFeedSideRailRowStateKey, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    // 目标换了内容（行内换件）时，旧圆盘随旧目标一起撤掉。
-    NSMutableSet<NSValue *> *alive = [NSMutableSet set];
-    for (DKFeedSideRailTarget *target in targets) {
-        [alive addObject:[NSValue valueWithNonretainedObject:target.source]];
-    }
-    for (NSValue *key in state.discs.allKeys) {
-        if (![alive containsObject:key]) {
-            [state.discs[key] removeFromSuperview];
+    // 孤儿清理：只看源还在不在这一行，不看本轮有没有收集到目标。
+    // 行内换件（旧内容被移走）时旧源不在行里，圆盘照常撤掉；点赞爆裂动画这种源还
+    // 在行里的短暂失联，圆盘留着。
+    for (NSValue *key in [state.discs.allKeys copy]) {
+        DKGlassFlexView *glass = state.discs[key];
+        UIView *source = glass.flexSourceView;
+        if (!source || ![source isDescendantOfView:row]) {
+            [glass removeFromSuperview];
             [state.discs removeObjectForKey:key];
         }
+    }
+    // 目标为空且一个圆盘也没剩下（例如取消静音的瞬态行被回收），才恢复并清掉状态。
+    if (targets.count == 0 && state.discs.count == 0) {
+        if (!row.clipsToBounds) row.clipsToBounds = state.originalClips;
+        objc_setAssociatedObject(row, &kDKFeedSideRailRowStateKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
     }
     UIWindowScene *scene = row.window.windowScene;
     if (scene && ![gDKFeedSideRailScenes containsObject:scene]) {
@@ -364,10 +377,13 @@ static void DKFeedSideRailSyncRow(UIView *row) API_AVAILABLE(ios(26.0)) {
             glass.cornerConfiguration = [UICornerConfiguration capsuleConfiguration];
             state.discs[key] = glass;
         }
-        // 宿主重建子视图时可能连同玻璃一起移除，玻璃始终挂回行内最底层。
-        if (glass.superview != row) [row insertSubview:glass atIndex:0];
         if (!CGRectEqualToRect(glass.frame, target.frame)) glass.frame = target.frame;
         if (glass.flexSourceView != target.source) glass.flexSourceView = target.source;
+    }
+    // 所有活着的圆盘（本轮目标 + 短暂失联后留下的）都挂回行内最底层并刷新材质；
+    // 宿主重建子视图时可能连同玻璃一起移除，留下的圆盘也要能挂回来。
+    for (DKGlassFlexView *glass in state.discs.allValues) {
+        if (glass.superview != row) [row insertSubview:glass atIndex:0];
         if (state.clear != clear || state.style != style || glass.effect == nil) {
             glass.overrideUserInterfaceStyle = style;
             UIGlassEffect *effect = [UIGlassEffect effectWithStyle:
@@ -379,6 +395,36 @@ static void DKFeedSideRailSyncRow(UIView *row) API_AVAILABLE(ios(26.0)) {
     }
     state.clear = clear;
     state.style = style;
+}
+
+// 按钮换图后重同步所在行（0.7.11）：点赞态切换只触发按钮自身布局，不一定触发栈布局，
+// 所以只靠栈 layoutSubviews 同步时，爆裂动画期间丢掉的圆盘、或按钮先回行、图片后
+// 才填进的情况就再也回不来了。由已有的 AWEFeedVideoButton layoutSubviews 钩子调用
+// （同一方法已在 DKInteractionIconHooks.xm 里 hook，Logos 同名 hook 会撞符号，
+// 故不另开一组 hook，复用那一处调用点）。
+// 图片没变时直接返回：按钮布局在滚动时每帧都跑，这一关把重同步的开销压到只在换图时。
+void DKFeedSideRailGlassResyncButtonRow(AWEFeedVideoButton *button) {
+    if (!button || !DKFeedSideRailGlassEnabled()) return;
+    UIImageView *icon = button.buttonImageView ?: button.aweImageView;
+    UIImage *current = icon.image;
+    id last = objc_getAssociatedObject(button, &kDKFeedSideRailButtonImageKey);
+    if (last == (id)current) return;
+    objc_setAssociatedObject(button, &kDKFeedSideRailButtonImageKey, current, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    UIView *view = (UIView *)button;
+    UIView *row = nil;
+    for (NSInteger i = 0; i < 6 && view; i++) {
+        if ([view isKindOfClass:AWEBaseElementView.class]) { row = view; break; }
+        view = view.superview;
+    }
+    if (!row) return;
+    AWEElementStackView *stack = nil;
+    view = row.superview;
+    for (NSInteger i = 0; i < 4 && view; i++) {
+        if ([view isKindOfClass:AWEElementStackView.class]) { stack = (AWEElementStackView *)view; break; }
+        view = view.superview;
+    }
+    if (!stack || !DKFeedSideRailIsRightStack(stack)) return;
+    if (@available(iOS 26.0, *)) DKFeedSideRailSyncRow(row);
 }
 
 #pragma mark - 入口
