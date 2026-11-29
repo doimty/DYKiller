@@ -413,14 +413,14 @@ void DKFeedSideRailGlassResyncButtonRow(AWEFeedVideoButton *button) {
     UIView *view = (UIView *)button;
     UIView *row = nil;
     for (NSInteger i = 0; i < 6 && view; i++) {
-        if ([view isKindOfClass:AWEBaseElementView.class]) { row = view; break; }
+        if ([view isKindOfClass:%c(AWEBaseElementView)]) { row = view; break; }
         view = view.superview;
     }
     if (!row) return;
     AWEElementStackView *stack = nil;
     view = row.superview;
     for (NSInteger i = 0; i < 4 && view; i++) {
-        if ([view isKindOfClass:AWEElementStackView.class]) { stack = (AWEElementStackView *)view; break; }
+        if ([view isKindOfClass:%c(AWEElementStackView)]) { stack = (AWEElementStackView *)view; break; }
         view = view.superview;
     }
     if (!stack || !DKFeedSideRailIsRightStack(stack)) return;
