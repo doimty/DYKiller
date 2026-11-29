@@ -8,6 +8,7 @@
 //
 
 #import "DouyinHeaders.h"
+#import "DKFeedSideRailGlass.h"
 #import "DKInfoAppearance.h"
 #import "DKInfoLongPressCopy.h"
 #import "DKInteractionAppearance.h"
@@ -23,6 +24,7 @@
     DKPlaybackCleanApplyStack(self);
     %orig;
     DKInteractionAppearanceApplyStack(self);
+    DKFeedSideRailGlassApplyStack(self);
     DKInfoAppearanceApplyStack(self);
     DKInfoLongPressCopyApplyStack(self);
     DKPublishInfoApplyStack(self);

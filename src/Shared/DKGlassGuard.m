@@ -36,6 +36,8 @@ static NSSet<NSString *> *DKGlassGatedKeySet(void) {
                DKKeyListenFeedGlassClear,
                DKKeyTopBarGlass,
                DKKeyTopBarGlassClear,
+               DKKeyFeedSideRailGlass,
+               DKKeyFeedSideRailGlassClear,
                DKKeyTopBarGlassHeight,
                DKKeyTopBarGlassLength,
                DKKeyGlassTabBar,

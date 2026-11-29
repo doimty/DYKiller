@@ -325,6 +325,9 @@ static NSString *const DKKeyTopBarAlpha       = @"DYKillerTopBarAlpha";
 // 顶栏液态玻璃的材质单选（DKMakeGlassChoice）：总开关 + 清透档两个 BOOL，清透档关即系统 Regular。
 static NSString *const DKKeyTopBarGlass        = @"DYKillerTopBarGlass";
 static NSString *const DKKeyTopBarGlassClear   = @"DYKillerTopBarGlassClear";
+// 右侧互动栏液态玻璃的材质单选（DKMakeGlassChoice）：总开关 + 清透档两个 BOOL，清透档关即系统 Regular。
+static NSString *const DKKeyFeedSideRailGlass      = @"DYKillerFeedSideRailGlass";
+static NSString *const DKKeyFeedSideRailGlassClear = @"DYKillerFeedSideRailGlassClear";
 // 顶栏液态玻璃尺寸：圆钮与胶囊的统一高度（百分比）、胶囊长度（百分比）。
 static NSString *const DKKeyTopBarGlassHeight  = @"DYKillerTopBarGlassHeight";
 static NSString *const DKKeyTopBarGlassLength  = @"DYKillerTopBarGlassLength";

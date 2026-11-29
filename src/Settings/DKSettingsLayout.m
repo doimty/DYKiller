@@ -388,6 +388,9 @@ static NSArray<DKSettingsSection *> *DKBuildMain(void) {
             DKRow(DKKeyGlassTabBarCollapseHideDot, @"ic_bellslash_outlined"),
             DKRow(DKKeyGlassTabBarPadPosition, @"ic_squaresplit_outlined_20"),
         ]),
+        DKSection(@"互动栏", @[
+            DKRow(DKKeyFeedSideRailGlass, @"ic_module_outlined_20"),
+        ]),
         DKSection(@"音频可视化", @[
             DKRow(DKKeyAudioVizPosition, @"ic_playbackquaver_outlined"),
             DKRow(DKKeyAudioVizStyle, @"ic_squaretriangle_outlined_20"),
