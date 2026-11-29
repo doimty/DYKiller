@@ -129,17 +129,137 @@ static CGRect DKFeedSideRailDiscFrame(CGRect content, CGFloat padding) {
     return CGRectMake(center.x - side / 2.0, center.y - side / 2.0, side, side);
 }
 
+// 图标可见内容（0.7.9）：圆盘按 imageView 的 frame 算，但图标图本身常带透明边——
+// 自定义图标尤其如此——可见图案只占 frame 的一部分，圆盘按 frame 算就显大，图案在
+// 大圆盘里发空。按图片的不透明内容框算圆盘，圆盘才贴着可见图案。
+static NSCache<UIImage *, NSValue *> *DKFeedSideRailAlphaCache(void) {
+    static NSCache<UIImage *, NSValue *> *cache;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ cache = [NSCache new]; cache.countLimit = 64; });
+    return cache;
+}
+
+// 图片不透明内容的归一化框（0~1 坐标），alpha > 25/255 视为可见。
+// 扫描按 64px 降采样做，结果按图缓存；失败时回退到整张图（即 frame 行为）。
+static CGRect DKFeedSideRailOpaqueBox(UIImage *image) {
+    if (!image) return CGRectNull;
+    NSCache<UIImage *, NSValue *> *cache = DKFeedSideRailAlphaCache();
+    NSValue *cached = [cache objectForKey:image];
+    if (cached) return cached.CGRectValue;
+    CGRect result = CGRectMake(0, 0, 1, 1);  // 失败回退：整张图
+    CGSize size = image.size;
+    if (size.width > 0 && size.height > 0) {
+        const CGFloat maxSide = 64;
+        CGFloat scale = MIN(1.0, maxSide / MAX(size.width, size.height));
+        size_t sw = MAX(1, (size_t)round(size.width * scale));
+        size_t sh = MAX(1, (size_t)round(size.height * scale));
+        // 用 UIGraphics 画一遍，方向自动摆正；再读 alpha 通道扫。
+        UIGraphicsBeginImageContextWithOptions(CGSizeMake(sw, sh), NO, 1.0);
+        [image drawInRect:CGRectMake(0, 0, sw, sh)];
+        UIImage *rendered = UIGraphicsGetImageFromCurrentImageContext();
+        UIGraphicsEndImageContext();
+        CGImageRef cg = rendered.CGImage;
+        if (cg && CGImageGetBitsPerComponent(cg) == 8 && CGImageGetBitsPerPixel(cg) == 32) {
+            CGBitmapInfo info = CGImageGetBitmapInfo(cg);
+            CGImageAlphaInfo alphaInfo = info & kCGBitmapAlphaInfoMask;
+            // 只认带 alpha 的位图；无 alpha 即整图不透明，回退整图。
+            NSInteger alphaOffset = -1;
+            if (alphaInfo == kCGImageAlphaPremultipliedLast || alphaInfo == kCGImageAlphaLast) alphaOffset = 3;
+            else if (alphaInfo == kCGImageAlphaPremultipliedFirst || alphaInfo == kCGImageAlphaFirst) alphaOffset = 0;
+            if (alphaOffset >= 0) {
+                CGDataProviderRef provider = CGImageGetDataProvider(cg);
+                CFDataRef data = provider ? CGDataProviderCopyData(provider) : NULL;
+                if (data) {
+                    const unsigned char *bytes = CFDataGetBytePtr(data);
+                    size_t bpr = CGImageGetBytesPerRow(cg);
+                    size_t minX = sw, minY = sh, maxX = 0, maxY = 0;
+                    for (size_t y = 0; y < sh; y++) {
+                        const unsigned char *row = bytes + y * bpr;
+                        for (size_t x = 0; x < sw; x++) {
+                            if (row[x * 4 + alphaOffset] > 25) {
+                                if (x < minX) minX = x;
+                                if (x > maxX) maxX = x;
+                                if (y < minY) minY = y;
+                                if (y > maxY) maxY = y;
+                            }
+                        }
+                    }
+                    if (maxX >= minX && maxY >= minY) {
+                        result = CGRectMake((CGFloat)minX / sw, (CGFloat)minY / sh,
+                                            (CGFloat)(maxX - minX + 1) / sw, (CGFloat)(maxY - minY + 1) / sh);
+                    }
+                    CFRelease(data);
+                }
+            }
+        }
+    }
+    [cache setObject:[NSValue valueWithCGRect:result] forKey:image];
+    return result;
+}
+
+// 把图片的不透明框映射到 imageView 的坐标里（按 contentMode 算图的实际显示矩形）。
+// 图为空或框为空时返回 CGRectNull，调用方直接跳过该目标（不做空盘）。
+static CGRect DKFeedSideRailVisibleIconRect(UIImageView *icon) {
+    if (!icon || !icon.image) return CGRectNull;
+    CGRect bounds = icon.bounds;
+    if (CGRectIsEmpty(bounds)) return CGRectNull;
+    CGRect box = DKFeedSideRailOpaqueBox(icon.image);
+    if (CGRectIsNull(box) || CGRectIsEmpty(box)) return CGRectNull;
+    CGSize imageSize = icon.image.size;
+    if (imageSize.width <= 0 || imageSize.height <= 0) return CGRectNull;
+    CGRect display = bounds;
+    switch (icon.contentMode) {
+        case UIViewContentModeScaleAspectFit: {
+            CGFloat s = MIN(CGRectGetWidth(bounds) / imageSize.width, CGRectGetHeight(bounds) / imageSize.height);
+            CGSize d = CGSizeMake(imageSize.width * s, imageSize.height * s);
+            display = CGRectMake(CGRectGetMidX(bounds) - d.width / 2, CGRectGetMidY(bounds) - d.height / 2, d.width, d.height);
+            break;
+        }
+        case UIViewContentModeScaleAspectFill: {
+            CGFloat s = MAX(CGRectGetWidth(bounds) / imageSize.width, CGRectGetHeight(bounds) / imageSize.height);
+            CGSize d = CGSizeMake(imageSize.width * s, imageSize.height * s);
+            display = CGRectMake(CGRectGetMidX(bounds) - d.width / 2, CGRectGetMidY(bounds) - d.height / 2, d.width, d.height);
+            break;
+        }
+        case UIViewContentModeCenter:
+            display = CGRectMake(CGRectGetMidX(bounds) - imageSize.width / 2, CGRectGetMidY(bounds) - imageSize.height / 2,
+                                 imageSize.width, imageSize.height);
+            break;
+        case UIViewContentModeScaleToFill:
+        case UIViewContentModeRedraw:
+        default:
+            display = bounds;
+            break;
+    }
+    CGRect visible = CGRectMake(display.origin.x + box.origin.x * display.size.width,
+                                display.origin.y + box.origin.y * display.size.height,
+                                box.size.width * display.size.width,
+                                box.size.height * display.size.height);
+    return CGRectIntersection(visible, bounds);
+}
+
+// 组件里是否有一张真实图片：音乐封面没加载时不做胶囊，否则就是屏幕上那个空圈。
+static BOOL DKFeedSideRailHasImage(UIView *view) {
+    if (!view) return NO;
+    if ([view isKindOfClass:UIImageView.class] && ((UIImageView *)view).image) return YES;
+    for (UIView *sub in view.subviews) if (DKFeedSideRailHasImage(sub)) return YES;
+    return NO;
+}
+
 static NSArray<DKFeedSideRailTarget *> *DKFeedSideRailCollectTargets(UIView *row) {
     NSMutableArray<DKFeedSideRailTarget *> *targets = [NSMutableArray array];
 
     // 点赞 / 评论 / 分享：圆盘只盖图标，数字标签在圆盘之外。
+    // 圆盘按图标的可见图案算（不是 imageView 的 frame），无图的按钮不做盘。
     NSMutableArray<UIView *> *buttons = [NSMutableArray array];
     DKFeedSideRailCollectViews(row, kDKButtonClass, buttons);
     for (UIView *button in buttons) {
         if (button.hidden || button.alpha <= 0.01) continue;
         UIImageView *icon = DKFeedSideRailButtonImage((AWEFeedVideoButton *)button);
-        if (!icon || CGRectIsEmpty(icon.bounds)) continue;
-        CGRect iconFrame = [row convertRect:icon.bounds fromView:icon];
+        if (!icon || !icon.image || CGRectIsEmpty(icon.bounds)) continue;
+        CGRect visibleIcon = DKFeedSideRailVisibleIconRect(icon);
+        if (CGRectIsNull(visibleIcon) || CGRectIsEmpty(visibleIcon)) continue;
+        CGRect iconFrame = [row convertRect:visibleIcon fromView:icon];
         if (CGRectIsEmpty(iconFrame) || !isfinite(iconFrame.origin.x) || !isfinite(iconFrame.origin.y)) continue;
         DKFeedSideRailTarget *target = [DKFeedSideRailTarget new];
         target.source = button;
@@ -163,11 +283,13 @@ static NSArray<DKFeedSideRailTarget *> *DKFeedSideRailCollectTargets(UIView *row
     }
 
     // 玩同款 / 音乐组件：整块做胶囊，不强制正方形。
+    // 音乐封面没图时不做胶囊：封面未加载的空胶囊就是屏幕上那个空圈。
     NSMutableArray<UIView *> *covers = [NSMutableArray array];
     DKFeedSideRailCollectViews(row, kDKMusicCoverClass, covers);
     for (UIView *cover in covers) {
         UIView *music = cover.superview;
         if (!music || music == row || music.hidden || music.alpha <= 0.01 || CGRectIsEmpty(music.bounds)) continue;
+        if (!DKFeedSideRailHasImage(music)) continue;
         CGRect musicFrame = [row convertRect:music.bounds fromView:music];
         if (CGRectIsEmpty(musicFrame) || !isfinite(musicFrame.origin.x) || !isfinite(musicFrame.origin.y)) continue;
         DKFeedSideRailTarget *target = [DKFeedSideRailTarget new];
