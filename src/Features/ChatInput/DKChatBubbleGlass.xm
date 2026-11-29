@@ -254,6 +254,47 @@ static void DKChatBubbleAudioSync(UIView *audioView) {
     }
 }
 
+// 内联引用行（0.7.9）：引用文字是气泡容器外的独立行——普通 AWEIMGestureView + UILabel，
+// 挂在气泡容器的兄弟位置，不属于 10 个引用卡片类，气泡同步的标签收集（只搜容器内）
+// 与卡片 pill 分支（只认卡片类）都够不着它；0.7.8 漏了它，引用一直留白字。
+// 真机树已证实：41.3.0 的 "i阿离：我的视频呢" 就是这样的行（圆角 8 的 gesture 行 +
+// UILabel，文字是带白色前景色的 attributed string——label.textColor 本身是深色 60%，
+// 只改 textColor 没用，必须重建 attributed string，setTextColor 已做这件事）。
+// 从气泡容器出发，找它的兄弟行里像引用行的：含文字标签、有圆角或底色、比 Cell 窄、
+// 不含渐变视图（不是气泡容器）、不是头像、不是裸时间戳标签。用同一个仓库记恢复值，
+// 与气泡同生同灭；颜色与主消息同侧同色，未设色时默认黑字（玻璃亮底上白字看不清）。
+static void DKChatBubbleSyncQuoteRow(UIView *container, DKChatGlassStore *store, UIColor *textColor, BOOL glassOn) {
+    if (!container || !store) return;
+    UIColor *quoteColor = textColor ?: (glassOn ? UIColor.blackColor : nil);
+    if (!quoteColor) return;
+    UIView *parent = container.superview;
+    if (!parent) return;
+    Class cellClass = NSClassFromString(@"AWEIMReusableCommonCell");
+    UIView *cell = container;
+    for (NSInteger i = 0; i < 8 && cell && !(cellClass && [cell isKindOfClass:cellClass]); i++) cell = cell.superview;
+    CGFloat cellWidth = cell ? CGRectGetWidth(cell.bounds) : 0;
+    Class avatarClass = NSClassFromString(@"AWEIMMessageAvatarView");
+    for (UIView *sibling in parent.subviews) {
+        if (sibling == container) continue;
+        if (sibling.hidden || sibling.alpha <= 0.01) continue;
+        if (CGRectIsEmpty(sibling.bounds)) continue;
+        if ([sibling isKindOfClass:UILabel.class]) continue;  // 裸标签（时间戳）不是引用行
+        if (avatarClass && [sibling isKindOfClass:avatarClass]) continue;
+        if (cellWidth > 0 && CGRectGetWidth(sibling.bounds) >= cellWidth * 0.9) continue;
+        if (DKChatBubbleFindGradient(sibling, 3)) continue;  // 含渐变的是气泡容器
+        // 引用行是 pill：有圆角，或有不透明底色。
+        BOOL pillLike = sibling.layer.cornerRadius > 0.0;
+        if (!pillLike) {
+            UIColor *bg = sibling.backgroundColor;
+            pillLike = bg && CGColorGetAlpha(bg.CGColor) > 0.1;
+        }
+        if (!pillLike) continue;
+        NSMutableArray *rowLabels = [NSMutableArray array];
+        DKChatBubbleCollectLabels(sibling, 3, rowLabels);
+        for (id rowLabel in rowLabels) [store setTextColor:quoteColor forLabel:rowLabel];
+    }
+}
+
 static void DKChatBubbleSync(UIView *view) {
     if (@available(iOS 26.0, *)) {
         if (view) gDKChatBubbleDiagLastViewClass = NSStringFromClass(view.class);
@@ -313,6 +354,8 @@ static void DKChatBubbleSync(UIView *view) {
                 for (id label in labels) [store setTextColor:textColor forLabel:label];
                 if (!glassOn || imageBubble) gDKChatBubbleDiagLastReason = @"text-only";
             }
+            // 内联引用行（0.7.9）：与气泡同条消息的引用行文字也跟随该侧色。
+            DKChatBubbleSyncQuoteRow(container, store, textColor, glassOn);
             [store end];
             return;
         }
@@ -391,11 +434,39 @@ static void DKChatBubbleShareSync(UIView *bubbleView) {
         UIColor *shareColor = DKChatBubbleTextColorForSide(bubbleView);
         if (!shareColor) shareColor = UIColor.blackColor;
         NSMutableArray *shareLabels = [NSMutableArray array];
-        DKChatBubbleCollectLabels(bubbleView, 4, shareLabels);
+        DKChatBubbleCollectLabels(bubbleView, 5, shareLabels);
         for (id shareLabel in shareLabels) [store setTextColor:shareColor forLabel:shareLabel];
         [store end];
     } else {
         gDKChatBubbleDiagShareLastReason = @"not-ios26";
+    }
+}
+
+// 视频/图文分享卡（0.7.9）：41.3.0 的分享卡是 AWEIMShareFeedCardView，不是
+// AWEIMCommentShareCommentBubleView——0.7.8 的 ShareSync 从没跑到它身上。
+// 真机树已证实：卡片有 _titleLabel（标题）与 _nickLabel（作者名，白色，
+// 坐在底部渐变上，本来就是对的）；只有标题在玻璃亮底上发白看不清。
+// 只换标题色（跟随该侧文字色，未设默认黑字），不动作者名、不动底色、不放玻璃。
+// 玻璃关时不动：标题原生可读，只有玻璃亮底才需要换色。
+static void DKChatBubbleFeedCardSync(UIView *cardView) {
+    if (@available(iOS 26.0, *)) {
+        if (!cardView) return;
+        if (CGRectIsEmpty(cardView.bounds)) return;
+        if (!DKChatBubbleIsChatView(cardView)) return;
+        if (!DKPrefBool(DKKeyChatBubbleGlass)) {
+            [DKChatGlassStore removeStoreForOwner:cardView];
+            return;
+        }
+        id titleLabel = nil;
+        @try { titleLabel = [cardView valueForKey:@"titleLabel"]; } @catch (__unused NSException *exception) { titleLabel = nil; }
+        if (!titleLabel) return;
+        UIColor *titleColor = DKChatBubbleTextColorForSide(cardView);
+        if (!titleColor) titleColor = UIColor.blackColor;
+        DKChatGlassStore *store = [DKChatGlassStore storeForOwner:cardView create:YES];
+        if (!store || store.syncing) return;
+        [store beginWithClear:DKPrefBool(DKKeyChatInputGlassClear) style:cardView.traitCollection.userInterfaceStyle];
+        [store setTextColor:titleColor forLabel:titleLabel];
+        [store end];
     }
 }
 
@@ -739,6 +810,28 @@ static NSString *DKChatBubbleDiagReport(void) {
 - (void)layoutSubviews {
     %orig;
     DKChatBubbleShareSync((UIView *)self);
+}
+%end
+%end
+
+// 分享卡直挂（0.7.9）：AWEIMShareFeedCardView 只换标题色，不动卡片本身。
+// 方法只用 UIView 自带的 didMoveToSuperview/setFrame:/layoutSubviews，
+// 宿主在 configWithViewModel: 里改标题后会触发布局，同步随即重跑。
+%group DKChatBubbleFeedCardHooks
+%hook DKChatBubbleFeedCardView
+- (void)didMoveToSuperview {
+    %orig;
+    UIView *cardSelf = (UIView *)self;
+    if (!cardSelf.superview) return;
+    DKChatBubbleFeedCardSync(cardSelf);
+}
+- (void)setFrame:(CGRect)frame {
+    %orig;
+    DKChatBubbleFeedCardSync((UIView *)self);
+}
+- (void)layoutSubviews {
+    %orig;
+    DKChatBubbleFeedCardSync((UIView *)self);
 }
 %end
 %end
@@ -1239,6 +1332,8 @@ static NSString *DKChatBubbleDiagReport(void) {
             DKChatBubbleGradientView = NSClassFromString(@"AWEIMMessageBubbleGradientView"));
         %init(DKChatBubbleShareHooks,
             DKChatBubbleShareView = NSClassFromString(@"AWEIMCommentShareCommentBubleView"));
+        %init(DKChatBubbleFeedCardHooks,
+            DKChatBubbleFeedCardView = NSClassFromString(@"AWEIMShareFeedCardView"));
         %init(DKChatBubbleCardQuoteMediaHooks,
             DKChatBubbleCardQuoteMedia = NSClassFromString(@"AWEIMMessageQuoteMediaView"));
         %init(DKChatBubbleCardQuoteReplyHooks,
