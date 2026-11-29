@@ -161,7 +161,7 @@ static CGRect DKFeedSideRailOpaqueBox(UIImage *image) {
         CGImageRef cg = rendered.CGImage;
         if (cg && CGImageGetBitsPerComponent(cg) == 8 && CGImageGetBitsPerPixel(cg) == 32) {
             CGBitmapInfo info = CGImageGetBitmapInfo(cg);
-            CGImageAlphaInfo alphaInfo = info & kCGBitmapAlphaInfoMask;
+            CGImageAlphaInfo alphaInfo = (CGImageAlphaInfo)(info & kCGBitmapAlphaInfoMask);
             // 只认带 alpha 的位图；无 alpha 即整图不透明，回退整图。
             NSInteger alphaOffset = -1;
             if (alphaInfo == kCGImageAlphaPremultipliedLast || alphaInfo == kCGImageAlphaLast) alphaOffset = 3;
