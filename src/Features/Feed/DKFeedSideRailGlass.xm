@@ -47,9 +47,12 @@ static NSString *const kDKLeftAnchorClass = @"AWEFeedAnchorContainerView";
 static const CGFloat kDKDiscPadding = 6.0;
 // 0.7.12：按钮圆盘统一直径。原来按每张图的不透明框 + 留白算，换图（点赞/取消、自定义图标
 // 两态图案大小不同）圆盘就忽大忽小，点赞图案大的话圆盘也比评论/收藏/分享大。
-// 固定为抖音原生 40pt 图标 + 两侧 6pt = 52pt，与音乐/玩同款胶囊同宽；圆心取图标视图中心，
+// 0.7.12 真机反馈 52pt 挡住计数，改 44pt，并按下方计数文字的位置封顶；圆心取图标视图中心，
 // 不随图案内容漂移。
-static const CGFloat kDKDiscDiameter = 52.0;
+static const CGFloat kDKDiscDiameter = 44.0;
+// 圆盘离下方计数文字至少留这么多；放不下时整行一起缩小（保持各按钮同大）。
+static const CGFloat kDKDiscLabelGap = 2.0;
+static const CGFloat kDKDiscMinDiameter = 30.0;
 // 头像圆盘每侧留白：头像本身已是圆形，只留一圈窄边。
 static const CGFloat kDKAvatarPadding = 4.0;
 // 音乐/玩同款胶囊每侧留白。
@@ -282,6 +285,27 @@ static void DKFeedSideRailSortViews(UIView *root, NSMutableArray<UIView *> *butt
     for (UIView *subview in root.subviews) DKFeedSideRailSortViews(subview, buttons, avatars, covers);
 }
 
+// 按钮下方计数文字的顶边（row 坐标）；找不到返回 INFINITY。只看图标中心以下、有字的可见 UILabel。
+static CGFloat DKFeedSideRailCountLabelTop(UIView *button, UIView *row, CGFloat iconCenterY) {
+    CGFloat top = INFINITY;
+    NSMutableArray<UIView *> *stack = [NSMutableArray arrayWithObject:button];
+    NSUInteger guard = 0;
+    while (stack.count && guard++ < 64) {
+        UIView *v = stack.lastObject; [stack removeLastObject];
+        if (v.hidden || v.alpha <= 0.01) continue;
+        if ([v isKindOfClass:UILabel.class]) {
+            UILabel *label = (UILabel *)v;
+            if (label.text.length && !CGRectIsEmpty(label.bounds)) {
+                CGRect f = [row convertRect:label.bounds fromView:label];
+                if (isfinite(f.origin.y) && CGRectGetMinY(f) > iconCenterY && CGRectGetMinY(f) < top) top = CGRectGetMinY(f);
+            }
+            continue;
+        }
+        [stack addObjectsFromArray:v.subviews];
+    }
+    return top;
+}
+
 static NSArray<DKFeedSideRailTarget *> *DKFeedSideRailCollectTargets(UIView *row) {
     NSMutableArray<DKFeedSideRailTarget *> *targets = [NSMutableArray array];
     NSMutableArray<UIView *> *buttons = [NSMutableArray array];
@@ -292,16 +316,29 @@ static NSArray<DKFeedSideRailTarget *> *DKFeedSideRailCollectTargets(UIView *row
     // 点赞 / 评论 / 收藏 / 分享：圆盘只盖图标，数字标签在圆盘之外。
     // 0.7.12：所有按钮同一直径、圆心取图标视图中心（含爆裂动画的缩放：中心点不受缩放影响），
     // 不再按图案的不透明框——那会让圆盘随换图忽大忽小、各按钮大小不一。无图的按钮仍不做盘。
+    NSMutableArray<UIView *> *discButtons = [NSMutableArray array];
+    NSMutableArray<NSValue *> *discCenters = [NSMutableArray array];
+    CGFloat diameter = kDKDiscDiameter;
     for (UIView *button in buttons) {
         if (button.hidden || button.alpha <= 0.01) continue;
         UIImageView *icon = DKFeedSideRailButtonImage((AWEFeedVideoButton *)button);
         if (!icon || !icon.image || CGRectIsEmpty(icon.bounds)) continue;
         CGPoint center = [row convertPoint:CGPointMake(CGRectGetMidX(icon.bounds), CGRectGetMidY(icon.bounds)) fromView:icon];
         if (!isfinite(center.x) || !isfinite(center.y)) continue;
+        CGFloat labelTop = DKFeedSideRailCountLabelTop(button, row, center.y);
+        if (isfinite(labelTop)) {
+            CGFloat allowed = (labelTop - kDKDiscLabelGap - center.y) * 2.0;
+            if (allowed < diameter) diameter = allowed;
+        }
+        [discButtons addObject:button];
+        [discCenters addObject:[NSValue valueWithCGPoint:center]];
+    }
+    diameter = MAX(kDKDiscMinDiameter, round(diameter));
+    for (NSUInteger i = 0; i < discButtons.count; i++) {
+        CGPoint center = discCenters[i].CGPointValue;
         DKFeedSideRailTarget *target = [DKFeedSideRailTarget new];
-        target.source = button;
-        target.frame = CGRectMake(round(center.x - kDKDiscDiameter / 2.0), round(center.y - kDKDiscDiameter / 2.0),
-                                  kDKDiscDiameter, kDKDiscDiameter);
+        target.source = discButtons[i];
+        target.frame = CGRectMake(round(center.x - diameter / 2.0), round(center.y - diameter / 2.0), diameter, diameter);
         [targets addObject:target];
     }
 
