@@ -30,6 +30,7 @@
 #import "DouyinHeaders.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 
 static NSHashTable *gDKChatBubbleViews;
 static NSHashTable *gDKChatBubbleShareViews;
@@ -267,9 +268,9 @@ static void DKChatBubbleAudioSync(UIView *audioView) {
 // 兄弟里含渐变（即与气泡容器同级）、不是头像、不是裸时间戳。
 static BOOL DKChatBubbleIsInlineQuoteRow(UIView *view) {
     if (!view || CGRectIsEmpty(view.bounds)) return NO;
-    Class gestureClass = NSClassFromString(@"AWEIMGestureView");
-    if (!gestureClass || ![view isKindOfClass:gestureClass]) return NO;
-    if (!DKChatBubbleIsChatView(view)) return NO;
+    // 0.7.12：AWEIMGestureView 也是每个 Cell 的整行手势容器，setFrame: 在滑动时很频繁。
+    // 先做最便宜的判断（显隐、圆角/底色），整行容器（无圆角、透明底）第一步就返回，
+    // 走响应链的 IsChatView 与向上找 Cell 放到后面。
     if (view.hidden || view.alpha <= 0.01) return NO;
     // 圆角或底色：pill 特征。
     BOOL pillLike = view.layer.cornerRadius > 0.0;
@@ -278,6 +279,11 @@ static BOOL DKChatBubbleIsInlineQuoteRow(UIView *view) {
         pillLike = bg && CGColorGetAlpha(bg.CGColor) > 0.1;
     }
     if (!pillLike) return NO;
+    static Class gestureClass;
+    static dispatch_once_t gestureOnce;
+    dispatch_once(&gestureOnce, ^{ gestureClass = NSClassFromString(@"AWEIMGestureView"); });
+    if (!gestureClass || ![view isKindOfClass:gestureClass]) return NO;
+    if (!DKChatBubbleIsChatView(view)) return NO;
     // 比 Cell 窄（排除 440 宽的整行手势容器）。
     Class cellClass = NSClassFromString(@"AWEIMReusableCommonCell");
     UIView *cell = view;
@@ -750,8 +756,13 @@ static void DKChatBubbleCardSync(UIView *cardView) {
             // 引用语音（LSIMMessageReplyReferenceAudioContentView，40.9.0 二进制已证实
             // 有 _audioIconImageView）：播放图标不是文字，CollectLabels 够不着；玻璃亮底
             // 上白图标看不清，跟文字同色 tint。无此 ivar 的卡类 valueForKey 返回 nil，跳过。
+            // 0.7.12：先确认有 getter 再取（40.9.0 二进制已证实 -audioIconImageView），
+            // 不再对每张没有该属性的卡片抛一次 NSUndefinedKeyException。
             id audioIcon = nil;
-            @try { audioIcon = [cardView valueForKey:@"audioIconImageView"]; } @catch (NSException *e) { audioIcon = nil; }
+            SEL audioIconSel = NSSelectorFromString(@"audioIconImageView");
+            if ([cardView respondsToSelector:audioIconSel]) {
+                audioIcon = ((id (*)(id, SEL))objc_msgSend)(cardView, audioIconSel);
+            }
             if ([audioIcon isKindOfClass:UIImageView.class]) {
                 [store setIconTemplateTint:quoteColor forImageView:audioIcon];
             }
