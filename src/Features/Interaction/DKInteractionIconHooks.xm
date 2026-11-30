@@ -77,6 +77,9 @@ static DKInteractionIconState *DKIconBeginWrite(AWEFeedVideoButton *button) {
 static void DKIconEndWrite(AWEFeedVideoButton *button, DKInteractionIconState *state) {
     if (state && state.depth) state.depth--;
     DKIconApply(button);
+    // 0.7.12：点赞态切换走 setImage:/setImageNameString:，不保证同一轮触发按钮布局；
+    // 换图后立刻重同步右侧圆盘（图和尺寸都没变时内部直接返回）。
+    if (!state || state.depth == 0) DKFeedSideRailGlassResyncButtonRow(button);
 }
 
 void DKInteractionIconsRefresh(void) {
@@ -139,6 +142,10 @@ NSDictionary *DKInteractionIconsStatus(void) {
 - (void)layoutSubviews {
     %orig;
     UIView *button = self.superview;
-    if ([button isKindOfClass:%c(AWEFeedVideoButton)]) DKIconApply((AWEFeedVideoButton *)button);
+    if ([button isKindOfClass:%c(AWEFeedVideoButton)]) {
+        DKIconApply((AWEFeedVideoButton *)button);
+        // 0.7.12：图标尺寸在这里才排出，圆盘也要在这里补一次。
+        DKFeedSideRailGlassResyncButtonRow((AWEFeedVideoButton *)button);
+    }
 }
 %end

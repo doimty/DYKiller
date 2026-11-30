@@ -98,14 +98,38 @@ static NSString *DKTabBarButtonTitleText(id button) {
 
 // 标题 → tabID：默认标题（朋友/商城/消息/我/拍摄）或该 tabID 的自定义标题都认。
 // 只认设置表里的可移除 ID；非移除 tab（如首页）的标题不在此列。
+// 0.7.12：自定义标题与首页/其他项默认标题撞名时不认——否则用户把「商城」改名成「首页」，
+// 首页按钮会被当成商城隐藏掉。
+static BOOL DKTabBarTitleIsReserved(NSString *title, NSString *ownTabID) {
+    static NSSet<NSString *> *homeTitles;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ homeTitles = [NSSet setWithObjects:@"首页", @"推荐", @"精选", @"关注", nil]; });
+    if ([homeTitles containsObject:title]) return YES;
+    for (NSString *other in DKTabBarRemovableTabIDs()) {
+        if ([other isEqualToString:ownTabID]) continue;
+        if ([title isEqualToString:DKTabBarRemovableTitle(other)]) return YES;
+    }
+    return NO;
+}
+
 static NSString *DKTabBarTabIDForTitle(NSString *title) {
     if (title.length == 0) return nil;
     for (NSString *tabID in DKTabBarRemovableTabIDs()) {
         if ([title isEqualToString:DKTabBarRemovableTitle(tabID)]) return tabID;
+    }
+    for (NSString *tabID in DKTabBarRemovableTabIDs()) {
         NSString *custom = DKTabBarCustomTitle(tabID);
-        if (custom && [title isEqualToString:custom]) return tabID;
+        if (custom.length && [title isEqualToString:custom] && !DKTabBarTitleIsReserved(custom, tabID)) return tabID;
     }
     return nil;
+}
+
+// 映射表给出的首页类 ID 一律信任，不走标题兜底：首页被误隐藏 App 就没法用了。
+static BOOL DKTabBarIsHomeTabID(NSString *tabID) {
+    static NSSet<NSString *> *homeIDs;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ homeIDs = [NSSet setWithObjects:@"homepage_hot", @"homepage_home", @"homepage_feed", @"homepage", nil]; });
+    return tabID && [homeIDs containsObject:tabID];
 }
 
 // type → tabID 是抖音启动时注册的固定对应，按 type 缓存；取不到不缓存，配置可能尚未就绪。
@@ -129,28 +153,22 @@ NSString *DKTabBarButtonTabID(id button) {
         if ([map respondsToSelector:lookup]) {
             id value = ((id (*)(id, SEL, long long))objc_msgSend)(map, lookup, type.longLongValue);
             if ([value isKindOfClass:NSString.class] && [value length] > 0) {
-                // 映射表拿到的 ID 若在设置表里，直接用；否则按标题兜底。
-                if (DKTabBarRemovableTitle(value)) {
+                // 映射表拿到的 ID 若在设置表里或是首页类 ID，直接用并缓存。
+                if (DKTabBarRemovableTitle(value) || DKTabBarIsHomeTabID(value)) {
                     cache[type] = value;
                     return value;
                 }
+                // 0.7.12：标题兜底的结果不缓存——标题可能被服务端临时改文案，
+                // 缓存住就要重启才能恢复；每次布局按当前标题重认，开销只是几次字符串比较。
                 NSString *titleTabID = DKTabBarTabIDForTitle(DKTabBarButtonTitleText(button));
-                if (titleTabID) {
-                    cache[type] = titleTabID;
-                    return titleTabID;
-                }
-                cache[type] = value;
+                if (titleTabID) return titleTabID;
+                // 不缓存：首轮标题可能还没填进，缓存住就再也走不到标题兜底。
                 return value;
             }
         }
     }
-    // 映射表没拿到：按标题兜底；标题也认不出才返回 nil（不缓存，等配置就绪再试）。
-    NSString *titleTabID = DKTabBarTabIDForTitle(DKTabBarButtonTitleText(button));
-    if (titleTabID) {
-        cache[type] = titleTabID;
-        return titleTabID;
-    }
-    return nil;
+    // 映射表没拿到：按标题兜底（不缓存）；标题也认不出才返回 nil，等配置就绪再试。
+    return DKTabBarTabIDForTitle(DKTabBarButtonTitleText(button));
 }
 
 BOOL DKTabBarRemovalHides(id button) {
