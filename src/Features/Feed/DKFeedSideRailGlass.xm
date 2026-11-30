@@ -72,7 +72,8 @@ static Class DKFeedSideRailClass(NSString *className) {
     if (!cache) cache = [NSMutableDictionary dictionary];
     id cls = cache[className];
     if (!cls) {
-        cls = NSClassFromString(className) ?: (id)NSNull.null;
+        Class found = NSClassFromString(className);
+        cls = found ? (id)found : (id)NSNull.null;
         cache[className] = cls;
     }
     return cls == (id)NSNull.null ? Nil : (Class)cls;
@@ -178,7 +179,7 @@ static CGRect DKFeedSideRailOpaqueBox(UIImage *image) {
         // 0.7.12：自建 RGBA premultipliedLast 位图直接读内存——格式确定，不用再猜 alphaInfo，
         // 也省掉 UIGraphicsBeginImageContext（已废弃）与 CGDataProviderCopyData 的整图拷贝。
         size_t bpr = sw * 4;
-        unsigned char *bytes = calloc(sh, bpr);
+        unsigned char *bytes = (unsigned char *)calloc(sh, bpr);
         CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
         CGContextRef ctx = bytes && space ? CGBitmapContextCreate(bytes, sw, sh, 8, bpr, space,
                                                                   kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big) : NULL;
