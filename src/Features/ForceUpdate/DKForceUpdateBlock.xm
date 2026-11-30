@@ -85,12 +85,12 @@ static void DKFUCallBlockSafely(id block) {
     if (!sig || strcmp(sig.methodReturnType, "v") != 0) return;
     NSUInteger args = sig.numberOfArguments;  // 第 0 个是 block 自身
     if (args == 1) {
-        void (^callback)(void) = block;
+        void (^callback)(void) = (void (^)(void))block;
         dispatch_async(dispatch_get_main_queue(), ^{ callback(); });
     } else if (args == 2) {
         const char *type = [sig getArgumentTypeAtIndex:1];
         if (strcmp(type, "B") != 0 && strcmp(type, "c") != 0) return;
-        void (^callback)(BOOL) = block;
+        void (^callback)(BOOL) = (void (^)(BOOL))block;
         dispatch_async(dispatch_get_main_queue(), ^{ callback(NO); });
     }
 }
