@@ -630,9 +630,21 @@ static void DKChatTopSyncAncestorBar(UIView *view) {
     if (bar) DKChatTopBarSync(bar);
 }
 
-// 火花本体或其子树任一图层的动画。
+// 火花本体或其子树任一图层的有限动画。0.7.12：无限循环的动画（Lottie 闪烁、
+// repeatCount = HUGE_VALF）不算——否则关卡永远不放行，顶栏再也不跟随标题变化。
+static BOOL DKChatTopLayerIsFiniteAnimating(CALayer *layer) {
+    for (NSString *key in layer.animationKeys) {
+        CAAnimation *animation = [layer animationForKey:key];
+        if (!animation) continue;
+        if (animation.repeatCount >= 1e6 || animation.repeatDuration >= 1e6) continue;
+        if (animation.duration >= 1e6) continue;
+        return YES;
+    }
+    return NO;
+}
+
 static BOOL DKChatTopLayerTreeAnimating(UIView *view) {
-    if (view.layer.animationKeys.count) return YES;
+    if (DKChatTopLayerIsFiniteAnimating(view.layer)) return YES;
     for (UIView *child in view.subviews) {
         if (DKChatTopLayerTreeAnimating(child)) return YES;
     }
@@ -648,12 +660,44 @@ static BOOL DKChatTopStreakSubtreeAnimating(UIView *view) {
     return NO;
 }
 
+static char kDKChatTopFlameSkipSinceKey;
+static char kDKChatTopFlameDeferredKey;
+// 跳过同步的上限：火花提示动画通常 1s 内结束，超过这个时长仍在动就强制同步一次。
+static const CFTimeInterval kDKChatTopFlameSkipLimit = 1.5;
+
+// 跳过时补一次延迟同步：动画停了以后宿主不一定再触发布局，没有这一步顶栏会停在动画前的位置。
+static void DKChatTopScheduleDeferredFlameSync(AWENavigationBar *bar) {
+    if (objc_getAssociatedObject(bar, &kDKChatTopFlameDeferredKey)) return;
+    objc_setAssociatedObject(bar, &kDKChatTopFlameDeferredKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    __weak AWENavigationBar *weakBar = bar;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        AWENavigationBar *strongBar = weakBar;
+        if (!strongBar) return;
+        objc_setAssociatedObject(strongBar, &kDKChatTopFlameDeferredKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (!strongBar.window) return;
+        [strongBar setNeedsLayout];  // 走 layoutSubviews 入口：仍在动就再跳过并再排一次，停了就同步
+    });
+}
+
 // 火花提示动画期间不跟随标题栈重排：动画改火花的实时尺寸，同步按动画中的尺寸重算胶囊和落点，
 // 两边互相追，火花看起来就一直自己动。已有布局时跳过这一轮，等动画停了再同步；
-// 显式同步（刷新、原生布局后重排）不受影响。
+// 显式同步（刷新、原生布局后重排）不受影响。0.7.12：跳过有时长上限，并在跳过时补延迟同步。
 static BOOL DKChatTopShouldSkipFlameSync(AWENavigationBar *bar) {
     DKChatTopLayout *layout = objc_getAssociatedObject(bar, &kDKChatTopLayoutKey);
-    return layout && layout.slots && DKChatTopStreakSubtreeAnimating(bar);
+    if (!layout || !layout.slots || !DKChatTopStreakSubtreeAnimating(bar)) {
+        objc_setAssociatedObject(bar, &kDKChatTopFlameSkipSinceKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return NO;
+    }
+    CFTimeInterval now = CACurrentMediaTime();
+    NSNumber *since = objc_getAssociatedObject(bar, &kDKChatTopFlameSkipSinceKey);
+    if (!since) {
+        objc_setAssociatedObject(bar, &kDKChatTopFlameSkipSinceKey, @(now), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    } else if (now - since.doubleValue > kDKChatTopFlameSkipLimit) {
+        objc_setAssociatedObject(bar, &kDKChatTopFlameSkipSinceKey, @(now), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return NO;  // 超时：放行这一轮，之后重新计时
+    }
+    DKChatTopScheduleDeferredFlameSync(bar);
+    return YES;
 }
 
 void DKChatTopBarRefresh(void) {

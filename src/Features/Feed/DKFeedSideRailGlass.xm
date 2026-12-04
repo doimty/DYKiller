@@ -29,6 +29,7 @@
 #import "DKSettings.h"
 #import "DKUtils.h"
 #import <objc/runtime.h>
+#import <objc/message.h>
 #import <math.h>
 
 // 依赖的抖音类名集中在此，抖音改名时只改这里。
@@ -44,6 +45,14 @@ static NSString *const kDKLeftAnchorClass = @"AWEFeedAnchorContainerView";
 // 只剩一点空隙，计数被挤在两盘之间；改 6pt（52pt 圆盘，与音乐/玩同款胶囊同宽），
 // 圆盘与计数之间留出呼吸空间，图标仍是视觉中心。
 static const CGFloat kDKDiscPadding = 6.0;
+// 0.7.12：按钮圆盘统一直径。原来按每张图的不透明框 + 留白算，换图（点赞/取消、自定义图标
+// 两态图案大小不同）圆盘就忽大忽小，点赞图案大的话圆盘也比评论/收藏/分享大。
+// 0.7.12 真机反馈 52pt 挡住计数，改 44pt，并按下方计数文字的位置封顶；圆心取图标视图中心，
+// 不随图案内容漂移。
+static const CGFloat kDKDiscDiameter = 44.0;
+// 圆盘离下方计数文字至少留这么多；放不下时整行一起缩小（保持各按钮同大）。
+static const CGFloat kDKDiscLabelGap = 2.0;
+static const CGFloat kDKDiscMinDiameter = 30.0;
 // 头像圆盘每侧留白：头像本身已是圆形，只留一圈窄边。
 static const CGFloat kDKAvatarPadding = 4.0;
 // 音乐/玩同款胶囊每侧留白。
@@ -56,17 +65,30 @@ static char kDKFeedSideRailButtonImageKey;
 
 #pragma mark - 取值
 
+// 0.7.12：先 respondsToSelector 再取值，不再靠抛异常兜底——ObjC 异常很贵，这里在滑动热路径上。
+// 40.9.0 二进制已证实 buttonImageView / aweImageView / avatarPicView 都是 getter。
 static id DKFeedSideRailValue(id object, NSString *key) {
     if (!object || key.length == 0) return nil;
-    @try {
-        return [object valueForKey:key];
-    } @catch (__unused NSException *exception) {
-        return nil;
+    SEL getter = NSSelectorFromString(key);
+    if (![object respondsToSelector:getter]) return nil;
+    return ((id (*)(id, SEL))objc_msgSend)(object, getter);
+}
+
+// 类名 → Class 缓存（主线程使用）：原来每个节点都 NSClassFromString 一次。
+static Class DKFeedSideRailClass(NSString *className) {
+    static NSMutableDictionary<NSString *, id> *cache;
+    if (!cache) cache = [NSMutableDictionary dictionary];
+    id cls = cache[className];
+    if (!cls) {
+        Class found = NSClassFromString(className);
+        cls = found ? (id)found : (id)NSNull.null;
+        cache[className] = cls;
     }
+    return cls == (id)NSNull.null ? Nil : (Class)cls;
 }
 
 static BOOL DKFeedSideRailIsClass(UIView *view, NSString *className) {
-    Class cls = NSClassFromString(className);
+    Class cls = DKFeedSideRailClass(className);
     return cls && [view isKindOfClass:cls];
 }
 
@@ -93,14 +115,22 @@ static void DKFeedSideRailCollectViews(UIView *root, NSString *className, NSMuta
 }
 
 // 与 DKInteractionAppearance 的右侧栈判据一致：只有右侧互动栈才垫玻璃，左侧昵称文案栈绝不碰。
+static char kDKFeedSideRailRightStackKey;
 static BOOL DKFeedSideRailIsRightStack(AWEElementStackView *stack) {
-    if (!stack || !DKPlayInteractionControllerForView(stack)) return NO;
-    if ([stack.accessibilityLabel isEqualToString:@"right"]) return YES;
-    if (DKFeedSideRailContainsClass(stack, kDKAvatarContainerClass)) return YES;
-    if (DKFeedSideRailContainsClass(stack, kDKListenFeedClass)) return YES;
-    NSUInteger buttons = DKFeedSideRailCountClass(stack, kDKButtonClass);
-    BOOL hasLeftAnchor = DKFeedSideRailContainsClass(stack, kDKLeftAnchorClass);
-    return buttons >= 2 && !hasLeftAnchor;
+    if (!stack) return NO;
+    // 0.7.12：左右栈不会互换，判定为右侧后缓存在栈上；只缓存「是」，否则栈还没填满时会被误判成「否」锁死。
+    if (objc_getAssociatedObject(stack, &kDKFeedSideRailRightStackKey)) return YES;
+    if (!DKPlayInteractionControllerForView(stack)) return NO;
+    BOOL right = NO;
+    if ([stack.accessibilityLabel isEqualToString:@"right"]) right = YES;
+    else if (DKFeedSideRailContainsClass(stack, kDKAvatarContainerClass)) right = YES;
+    else if (DKFeedSideRailContainsClass(stack, kDKListenFeedClass)) right = YES;
+    else {
+        NSUInteger buttons = DKFeedSideRailCountClass(stack, kDKButtonClass);
+        right = buttons >= 2 && !DKFeedSideRailContainsClass(stack, kDKLeftAnchorClass);
+    }
+    if (right) objc_setAssociatedObject(stack, &kDKFeedSideRailRightStackKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return right;
 }
 
 #pragma mark - 目标
@@ -154,45 +184,43 @@ static CGRect DKFeedSideRailOpaqueBox(UIImage *image) {
         CGFloat scale = MIN(1.0, maxSide / MAX(size.width, size.height));
         size_t sw = MAX(1, (size_t)round(size.width * scale));
         size_t sh = MAX(1, (size_t)round(size.height * scale));
-        // 用 UIGraphics 画一遍，方向自动摆正；再读 alpha 通道扫。
-        UIGraphicsBeginImageContextWithOptions(CGSizeMake(sw, sh), NO, 1.0);
-        [image drawInRect:CGRectMake(0, 0, sw, sh)];
-        UIImage *rendered = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
-        CGImageRef cg = rendered.CGImage;
-        if (cg && CGImageGetBitsPerComponent(cg) == 8 && CGImageGetBitsPerPixel(cg) == 32) {
-            CGBitmapInfo info = CGImageGetBitmapInfo(cg);
-            CGImageAlphaInfo alphaInfo = (CGImageAlphaInfo)(info & kCGBitmapAlphaInfoMask);
-            // 只认带 alpha 的位图；无 alpha 即整图不透明，回退整图。
-            NSInteger alphaOffset = -1;
-            if (alphaInfo == kCGImageAlphaPremultipliedLast || alphaInfo == kCGImageAlphaLast) alphaOffset = 3;
-            else if (alphaInfo == kCGImageAlphaPremultipliedFirst || alphaInfo == kCGImageAlphaFirst) alphaOffset = 0;
-            if (alphaOffset >= 0) {
-                CGDataProviderRef provider = CGImageGetDataProvider(cg);
-                CFDataRef data = provider ? CGDataProviderCopyData(provider) : NULL;
-                if (data) {
-                    const unsigned char *bytes = CFDataGetBytePtr(data);
-                    size_t bpr = CGImageGetBytesPerRow(cg);
-                    size_t minX = sw, minY = sh, maxX = 0, maxY = 0;
-                    for (size_t y = 0; y < sh; y++) {
-                        const unsigned char *row = bytes + y * bpr;
-                        for (size_t x = 0; x < sw; x++) {
-                            if (row[x * 4 + alphaOffset] > 25) {
-                                if (x < minX) minX = x;
-                                if (x > maxX) maxX = x;
-                                if (y < minY) minY = y;
-                                if (y > maxY) maxY = y;
-                            }
-                        }
+        // 0.7.12：自建 RGBA premultipliedLast 位图直接读内存——格式确定，不用再猜 alphaInfo，
+        // 也省掉 UIGraphicsBeginImageContext（已废弃）与 CGDataProviderCopyData 的整图拷贝。
+        size_t bpr = sw * 4;
+        unsigned char *bytes = (unsigned char *)calloc(sh, bpr);
+        CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+        CGContextRef ctx = bytes && space ? CGBitmapContextCreate(bytes, sw, sh, 8, bpr, space,
+                                                                  kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big) : NULL;
+        if (ctx) {
+            // UIKit 画法自动摆正方向：翻转到 UIKit 坐标系再 drawInRect。
+            UIGraphicsPushContext(ctx);
+            CGContextTranslateCTM(ctx, 0, sh);
+            CGContextScaleCTM(ctx, 1, -1);
+            [image drawInRect:CGRectMake(0, 0, sw, sh)];
+            UIGraphicsPopContext();
+            size_t minX = sw, minY = sh, maxX = 0, maxY = 0;
+            BOOL any = NO;
+            for (size_t y = 0; y < sh; y++) {
+                const unsigned char *row = bytes + y * bpr;
+                for (size_t x = 0; x < sw; x++) {
+                    if (row[x * 4 + 3] > 25) {
+                        any = YES;
+                        if (x < minX) minX = x;
+                        if (x > maxX) maxX = x;
+                        if (y < minY) minY = y;
+                        if (y > maxY) maxY = y;
                     }
-                    if (maxX >= minX && maxY >= minY) {
-                        result = CGRectMake((CGFloat)minX / sw, (CGFloat)minY / sh,
-                                            (CGFloat)(maxX - minX + 1) / sw, (CGFloat)(maxY - minY + 1) / sh);
-                    }
-                    CFRelease(data);
                 }
             }
+            // 翻转后第 0 行是图片顶部（UIKit 坐标），归一化框可直接用。
+            if (any) {
+                result = CGRectMake((CGFloat)minX / sw, (CGFloat)minY / sh,
+                                    (CGFloat)(maxX - minX + 1) / sw, (CGFloat)(maxY - minY + 1) / sh);
+            }
+            CGContextRelease(ctx);
         }
+        if (space) CGColorSpaceRelease(space);
+        free(bytes);
     }
     [cache setObject:[NSValue valueWithCGRect:result] forKey:image];
     return result;
@@ -247,30 +275,74 @@ static BOOL DKFeedSideRailHasImage(UIView *view) {
     return NO;
 }
 
+// 0.7.12：一次遍历同时分拣按钮 / 头像 / 音乐封面（原来对同一行遍历三遍）。
+static void DKFeedSideRailSortViews(UIView *root, NSMutableArray<UIView *> *buttons,
+                                    NSMutableArray<UIView *> *avatars, NSMutableArray<UIView *> *covers) {
+    if (!root) return;
+    if (DKFeedSideRailIsClass(root, kDKButtonClass)) [buttons addObject:root];
+    else if (DKFeedSideRailIsClass(root, kDKAvatarContainerClass)) [avatars addObject:root];
+    else if (DKFeedSideRailIsClass(root, kDKMusicCoverClass)) [covers addObject:root];
+    for (UIView *subview in root.subviews) DKFeedSideRailSortViews(subview, buttons, avatars, covers);
+}
+
+// 按钮下方计数文字的顶边（row 坐标）；找不到返回 INFINITY。只看图标中心以下、有字的可见 UILabel。
+static CGFloat DKFeedSideRailCountLabelTop(UIView *button, UIView *row, CGFloat iconCenterY) {
+    CGFloat top = INFINITY;
+    NSMutableArray<UIView *> *stack = [NSMutableArray arrayWithObject:button];
+    NSUInteger guard = 0;
+    while (stack.count && guard++ < 64) {
+        UIView *v = stack.lastObject; [stack removeLastObject];
+        if (v.hidden || v.alpha <= 0.01) continue;
+        if ([v isKindOfClass:UILabel.class]) {
+            UILabel *label = (UILabel *)v;
+            if (label.text.length && !CGRectIsEmpty(label.bounds)) {
+                CGRect f = [row convertRect:label.bounds fromView:label];
+                if (isfinite(f.origin.y) && CGRectGetMinY(f) > iconCenterY && CGRectGetMinY(f) < top) top = CGRectGetMinY(f);
+            }
+            continue;
+        }
+        [stack addObjectsFromArray:v.subviews];
+    }
+    return top;
+}
+
 static NSArray<DKFeedSideRailTarget *> *DKFeedSideRailCollectTargets(UIView *row) {
     NSMutableArray<DKFeedSideRailTarget *> *targets = [NSMutableArray array];
-
-    // 点赞 / 评论 / 分享：圆盘只盖图标，数字标签在圆盘之外。
-    // 圆盘按图标的可见图案算（不是 imageView 的 frame），无图的按钮不做盘。
     NSMutableArray<UIView *> *buttons = [NSMutableArray array];
-    DKFeedSideRailCollectViews(row, kDKButtonClass, buttons);
+    NSMutableArray<UIView *> *avatars = [NSMutableArray array];
+    NSMutableArray<UIView *> *covers = [NSMutableArray array];
+    DKFeedSideRailSortViews(row, buttons, avatars, covers);
+
+    // 点赞 / 评论 / 收藏 / 分享：圆盘只盖图标，数字标签在圆盘之外。
+    // 0.7.12：所有按钮同一直径、圆心取图标视图中心（含爆裂动画的缩放：中心点不受缩放影响），
+    // 不再按图案的不透明框——那会让圆盘随换图忽大忽小、各按钮大小不一。无图的按钮仍不做盘。
+    NSMutableArray<UIView *> *discButtons = [NSMutableArray array];
+    NSMutableArray<NSValue *> *discCenters = [NSMutableArray array];
+    CGFloat diameter = kDKDiscDiameter;
     for (UIView *button in buttons) {
         if (button.hidden || button.alpha <= 0.01) continue;
         UIImageView *icon = DKFeedSideRailButtonImage((AWEFeedVideoButton *)button);
         if (!icon || !icon.image || CGRectIsEmpty(icon.bounds)) continue;
-        CGRect visibleIcon = DKFeedSideRailVisibleIconRect(icon);
-        if (CGRectIsNull(visibleIcon) || CGRectIsEmpty(visibleIcon)) continue;
-        CGRect iconFrame = [row convertRect:visibleIcon fromView:icon];
-        if (CGRectIsEmpty(iconFrame) || !isfinite(iconFrame.origin.x) || !isfinite(iconFrame.origin.y)) continue;
+        CGPoint center = [row convertPoint:CGPointMake(CGRectGetMidX(icon.bounds), CGRectGetMidY(icon.bounds)) fromView:icon];
+        if (!isfinite(center.x) || !isfinite(center.y)) continue;
+        CGFloat labelTop = DKFeedSideRailCountLabelTop(button, row, center.y);
+        if (isfinite(labelTop)) {
+            CGFloat allowed = (labelTop - kDKDiscLabelGap - center.y) * 2.0;
+            if (allowed < diameter) diameter = allowed;
+        }
+        [discButtons addObject:button];
+        [discCenters addObject:[NSValue valueWithCGPoint:center]];
+    }
+    diameter = MAX(kDKDiscMinDiameter, round(diameter));
+    for (NSUInteger i = 0; i < discButtons.count; i++) {
+        CGPoint center = discCenters[i].CGPointValue;
         DKFeedSideRailTarget *target = [DKFeedSideRailTarget new];
-        target.source = button;
-        target.frame = DKFeedSideRailDiscFrame(iconFrame, kDKDiscPadding);
+        target.source = discButtons[i];
+        target.frame = CGRectMake(round(center.x - diameter / 2.0), round(center.y - diameter / 2.0), diameter, diameter);
         [targets addObject:target];
     }
 
     // 头像：圆盘垫在照片之后，照片不透明时看不见，缺失时才显形。
-    NSMutableArray<UIView *> *avatars = [NSMutableArray array];
-    DKFeedSideRailCollectViews(row, kDKAvatarContainerClass, avatars);
     for (UIView *avatar in avatars) {
         if (avatar.hidden || avatar.alpha <= 0.01) continue;
         UIView *pic = DKFeedSideRailValue(avatar, @"avatarPicView");
@@ -285,8 +357,6 @@ static NSArray<DKFeedSideRailTarget *> *DKFeedSideRailCollectTargets(UIView *row
 
     // 玩同款 / 音乐组件：整块做胶囊，不强制正方形。
     // 音乐封面没图时不做胶囊：封面未加载的空胶囊就是屏幕上那个空圈。
-    NSMutableArray<UIView *> *covers = [NSMutableArray array];
-    DKFeedSideRailCollectViews(row, kDKMusicCoverClass, covers);
     for (UIView *cover in covers) {
         UIView *music = cover.superview;
         if (!music || music == row || music.hidden || music.alpha <= 0.01 || CGRectIsEmpty(music.bounds)) continue;
@@ -312,6 +382,37 @@ static NSArray<DKFeedSideRailTarget *> *DKFeedSideRailCollectTargets(UIView *row
 @end
 @implementation DKFeedSideRailRowState
 @end
+
+static void DKFeedSideRailSyncRow(UIView *row) API_AVAILABLE(ios(26.0));
+static char kDKFeedSideRailResyncPendingKey;
+
+// 有圆盘暂时没对上目标时，0.4s 后再同步一次该行（每行同时只排一次）。
+// 爆裂动画、按钮先回行图片后到这类「宿主不再触发任何布局」的情况由它兜底。
+static char kDKFeedSideRailResyncTriesKey;
+// 按钮被真正隐藏时目标一直缺着，最多连补 3 次（约 1.2s，覆盖爆裂动画），之后等宿主布局。
+static const NSInteger kDKFeedSideRailResyncMaxTries = 3;
+
+static void DKFeedSideRailResetResyncTries(UIView *row) {
+    if (objc_getAssociatedObject(row, &kDKFeedSideRailResyncTriesKey)) {
+        objc_setAssociatedObject(row, &kDKFeedSideRailResyncTriesKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+
+static void DKFeedSideRailScheduleResync(UIView *row) {
+    if (objc_getAssociatedObject(row, &kDKFeedSideRailResyncPendingKey)) return;
+    NSInteger tries = [objc_getAssociatedObject(row, &kDKFeedSideRailResyncTriesKey) integerValue];
+    if (tries >= kDKFeedSideRailResyncMaxTries) return;
+    objc_setAssociatedObject(row, &kDKFeedSideRailResyncTriesKey, @(tries + 1), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(row, &kDKFeedSideRailResyncPendingKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    __weak UIView *weakRow = row;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIView *strongRow = weakRow;
+        if (!strongRow) return;
+        objc_setAssociatedObject(strongRow, &kDKFeedSideRailResyncPendingKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (!strongRow.window) return;  // 已滑出屏幕：等下次上屏的栈布局
+        if (@available(iOS 26.0, *)) DKFeedSideRailSyncRow(strongRow);
+    });
+}
 
 static void DKFeedSideRailSyncRow(UIView *row) API_AVAILABLE(ios(26.0)) {
     // 功能关掉时撤掉全部玻璃并恢复（原有行为）。功能开着时目标为空不等于行里没东西：
@@ -340,6 +441,8 @@ static void DKFeedSideRailSyncRow(UIView *row) API_AVAILABLE(ios(26.0)) {
         objc_setAssociatedObject(row, &kDKFeedSideRailRowStateKey, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     // 孤儿清理：只看源还在不在这一行，不看本轮有没有收集到目标。
+    // 0.7.12：源还在行里但已被藏起（关闭评论的视频、被藏起的分享按钮）的圆盘改为隐藏，
+    // 不再留一块空玻璃；对象保留，目标回来时重新显示。没对上目标时补延迟同步，不依赖宿主再触发布局。
     // 行内换件（旧内容被移走）时旧源不在行里，圆盘照常撤掉；点赞爆裂动画这种源还
     // 在行里的短暂失联，圆盘留着。
     for (NSValue *key in [state.discs.allKeys copy]) {
@@ -367,8 +470,10 @@ static void DKFeedSideRailSyncRow(UIView *row) API_AVAILABLE(ios(26.0)) {
     UIUserInterfaceStyle style = scene ? scene.traitCollection.userInterfaceStyle : UIUserInterfaceStyleDark;
     BOOL clear = DKPrefBool(DKKeyFeedSideRailGlassClear);
     row.clipsToBounds = NO;
+    NSMutableSet<NSValue *> *hit = [NSMutableSet setWithCapacity:targets.count];
     for (DKFeedSideRailTarget *target in targets) {
         NSValue *key = [NSValue valueWithNonretainedObject:target.source];
+        [hit addObject:key];
         DKGlassFlexView *glass = state.discs[key];
         if (!glass) {
             glass = [[DKGlassFlexView alloc] initWithFrame:target.frame];
@@ -382,6 +487,20 @@ static void DKFeedSideRailSyncRow(UIView *row) API_AVAILABLE(ios(26.0)) {
     }
     // 所有活着的圆盘（本轮目标 + 短暂失联后留下的）都挂回行内最底层并刷新材质；
     // 宿主重建子视图时可能连同玻璃一起移除，留下的圆盘也要能挂回来。
+    BOOL missing = NO;
+    for (NSValue *key in state.discs) {
+        DKGlassFlexView *glass = state.discs[key];
+        BOOL present = [hit containsObject:key];
+        if (!present) missing = YES;
+        // 没对上目标时：源本身被藏起（hidden / 透明）就跟着藏；源还看得见、只是图片置空或
+        // 尺寸归零的短暂失联，圆盘留在原位，避免爆裂动画期间圆盘闪一下。
+        UIView *source = glass.flexSourceView;
+        BOOL sourceVisible = source && !source.hidden && source.alpha > 0.01;
+        BOOL show = present || sourceVisible;
+        if (glass.hidden == show) glass.hidden = !show;
+    }
+    if (missing) DKFeedSideRailScheduleResync(row);
+    else DKFeedSideRailResetResyncTries(row);
     for (DKGlassFlexView *glass in state.discs.allValues) {
         if (glass.superview != row) [row insertSubview:glass atIndex:0];
         if (state.clear != clear || state.style != style || glass.effect == nil) {
@@ -403,13 +522,23 @@ static void DKFeedSideRailSyncRow(UIView *row) API_AVAILABLE(ios(26.0)) {
 // （同一方法已在 DKInteractionIconHooks.xm 里 hook，Logos 同名 hook 会撞符号，
 // 故不另开一组 hook，复用那一处调用点）。
 // 图片没变时直接返回：按钮布局在滚动时每帧都跑，这一关把重同步的开销压到只在换图时。
+// 0.7.12：过滤键从「图片指针」改成「图片指针 + 图标尺寸」，并且只有本轮确实对准了圆盘才记下。
+// 原来换图那一帧 icon 往往还没尺寸（尺寸要等容器布局排出），收集被跳过、键却已记下，
+// 之后尺寸到位而图片不变，这里直接返回，圆盘就一直没有。取图标也改用和收集同一个 helper。
+@interface DKFeedSideRailButtonMark : NSObject
+@property (nonatomic, weak) UIImage *image;
+@property (nonatomic) CGSize size;
+@end
+@implementation DKFeedSideRailButtonMark
+@end
+
 void DKFeedSideRailGlassResyncButtonRow(AWEFeedVideoButton *button) {
-    if (!button || !DKFeedSideRailGlassEnabled()) return;
-    UIImageView *icon = button.buttonImageView ?: button.aweImageView;
+    if (!button || !NSThread.isMainThread || !DKFeedSideRailGlassEnabled()) return;
+    UIImageView *icon = DKFeedSideRailButtonImage(button);
     UIImage *current = icon.image;
-    id last = objc_getAssociatedObject(button, &kDKFeedSideRailButtonImageKey);
-    if (last == (id)current) return;
-    objc_setAssociatedObject(button, &kDKFeedSideRailButtonImageKey, current, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    CGSize size = icon.bounds.size;
+    DKFeedSideRailButtonMark *mark = objc_getAssociatedObject(button, &kDKFeedSideRailButtonImageKey);
+    if (mark && mark.image == current && CGSizeEqualToSize(mark.size, size)) return;
     UIView *view = (UIView *)button;
     UIView *row = nil;
     for (NSInteger i = 0; i < 6 && view; i++) {
@@ -425,6 +554,15 @@ void DKFeedSideRailGlassResyncButtonRow(AWEFeedVideoButton *button) {
     }
     if (!stack || !DKFeedSideRailIsRightStack(stack)) return;
     if (@available(iOS 26.0, *)) DKFeedSideRailSyncRow(row);
+    // 只有图和尺寸都齐了才记下，否则下次布局再试。
+    if (current && size.width > 0 && size.height > 0) {
+        if (!mark) {
+            mark = [DKFeedSideRailButtonMark new];
+            objc_setAssociatedObject(button, &kDKFeedSideRailButtonImageKey, mark, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        mark.image = current;
+        mark.size = size;
+    }
 }
 
 #pragma mark - 入口
