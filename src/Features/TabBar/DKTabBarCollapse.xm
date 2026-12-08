@@ -1,8 +1,4 @@
-//
-//  DKTabBarCollapse.xm
-//  功能：底栏动态收缩 —— 上下滑判定、收缩后的点击穿透与设置项。
-//  收缩与展开交给 DKGlassTabBar.xm 调系统入口；结构与实测见 docs/tab-bar-collapse.md。
-//
+// DKTabBarCollapse.xm — 底栏动态收缩：手势判定、收缩态点击穿透、收缩底板几何拦截与设置项。
 
 #import "DKTabBarCollapse.h"
 #import "DKGlassTabBar.h"
@@ -35,8 +31,7 @@ DKTabBarCollapseSide DKTabBarCollapseCurrentSide(void) {
 
 #pragma mark - 上下滑判定
 
-// 只旁听不抢手势：不取消、不延迟触摸，与页面自己的滚动同时识别。
-// 每次手势最多触发一次，滚动容器由触摸点向上查，不依赖抖音的页面类名。
+// 仅旁听触摸（不取消、不延迟），沿响应链向上识别可竖向滚动的 UIScrollView。
 @interface DKTabBarCollapsePanTarget : NSObject <UIGestureRecognizerDelegate>
 @end
 
@@ -111,11 +106,12 @@ void DKTabBarCollapseDetach(void) {
 %group DKTabBarCollapseHooks
 
 // 收缩后只有圆键接收触摸，其余位置交给底栏下方的内容。圆键可能在 UITabBar 之外，直接问它。
+// 抖音隐藏底栏（如清屏）时按 UIView 默认规则不接收触摸，避免看不见的圆键挡住下方按钮。
 %hook AWENormalModeTabBar
 
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
     UIView *circle = DKGlassTabBarCollapsedHitView();
-    if (!circle) return %orig;
+    if (!circle || self.isHidden || self.alpha <= 0.01 || !self.userInteractionEnabled) return %orig;
     return [circle hitTest:[self convertPoint:point toView:circle] withEvent:event];
 }
 

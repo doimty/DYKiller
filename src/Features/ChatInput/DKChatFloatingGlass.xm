@@ -1,20 +1,10 @@
-//
-//  DKChatFloatingGlass.xm
-//  DYKiller
-//
-//  表情提示条芯片、最近照片条与列表底部提示的玻璃。
-//   - 芯片清掉自带的模糊与底色，垫一块胶囊玻璃。
-//   - 最近照片条逐张垫玻璃：每张照片格（AWEIMAssetListCollectionViewCell）垫一块交互态圆角玻璃相框，
-//     照片内容四周内缩出折射边框并取同心连续圆角，「动图」角标换为胶囊玻璃；「添加更多可访问照片」格
-//     （AWEIMPhotoAddMoreCollectionViewCell）清掉原生灰底与模糊，垫同样的玻璃卡。
-//   - 芯片与照片条都是先配置排版、再挂进浮动容器，进入窗口时各补一次同步。
-//   - 底部提示（回到最新圆钮 / 新消息胶囊）每次出现才挂进列表、收起后移除，主题重载会重写白底。
-//
+// DKChatFloatingGlass.xm — 表情提示芯片、最近照片条、消息列表底部提示与右上角未读提示的浮动玻璃。
 
 #import "DKChatFloatingGlass.h"
 #import "DKChatGlassStore.h"
 #import "DKChatInput.h"
 #import "DKChatInputLayout.h"
+#import "DKChatTopBar.h"
 #import "DKGlassGuard.h"
 #import "DKKeys.h"
 #import "DKUtils.h"
@@ -23,7 +13,9 @@
 
 #import <objc/runtime.h>
 
+// 照片玻璃卡的外圆角半径（pt）；照片内容内缩后取同心连续圆角。
 static const CGFloat kDKChatPhotoCardRadius = 14.0;
+// 照片内容四周内缩的距离（pt），内缩出来的边缘即玻璃折射边框。
 static const CGFloat kDKChatPhotoFrameInset = 4.0;
 
 static NSHashTable<UIView *> *gDKChatChips;
@@ -31,6 +23,9 @@ static NSHashTable<UIView *> *gDKChatPhotoStrips;
 static NSHashTable<UIView *> *gDKChatPhotoAssetCells;
 static NSHashTable<UIView *> *gDKChatPhotoAddCells;
 static NSHashTable<UIView *> *gDKChatBottomTips;
+static NSHashTable<UIView *> *gDKChatAnchorBubbles;
+// 右上角未读提示为玻璃加宽的右侧留白，提示视图上记录，玻璃不铺这一段。
+static char kDKChatAnchorInsetKey;
 // 照片格与其内容视图在接管前的裁剪、圆角与圆角曲线，关闭时还原。
 static char kDKChatPhotoClipsKey;
 static char kDKChatPhotoRadiusKey;
@@ -207,7 +202,7 @@ static void DKChatPhotoStripSync(UIView *picker) {
     }
 }
 
-// 原生白底与外圈阴影换成同形玻璃：圆钮 40×40 为圆，新消息胶囊两端半圆；图标与文字保持原生。
+// 原生白底与外圈阴影换成同形玻璃：圆钮为正圆，新消息胶囊两端半圆；图标与文字保持原生。
 static void DKChatBottomTipsSync(UIView *tips) {
     if (@available(iOS 26.0, *)) {
         UIViewController *input = DKChatFloatingInput(tips, gDKChatBottomTips);
@@ -226,6 +221,37 @@ static void DKChatBottomTipsSync(UIView *tips) {
     }
 }
 
+// 右上角未读提示原生贴屏幕右缘、右端被切平。玻璃态把组件的内容右侧留白加上顶栏两端的边距，提示随之加宽、内容左移；
+// 加宽的这段不铺玻璃，胶囊两端都是半圆，右缘与顶栏按钮对齐。滑入滑出仍由原生改 frame 完成。
+static double DKChatAnchorPadding(id component, double padding) {
+    UIView *bubble = DKChatInputObjectIvar(component, "_tipsContainer");
+    if (!DKChatInputIsKind(bubble, @"AWEIMAnchorBubbleView")) return padding;
+    CGFloat inset = DKChatInputGlassWanted(DKChatInputController(component)) ? kDKChatTopGap : 0.0;
+    objc_setAssociatedObject(bubble, &kDKChatAnchorInsetKey, inset > 0.0 ? @(inset) : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return padding + inset;
+}
+
+// 白色形状填充与外圈阴影换成胶囊玻璃；图标、文字与红点保持原生。
+static void DKChatAnchorBubbleSync(AWEIMAnchorBubbleView *bubble) {
+    if (@available(iOS 26.0, *)) {
+        UIViewController *input = DKChatFloatingInput(bubble, gDKChatAnchorBubbles);
+        if (!input) {
+            [DKChatGlassStore removeStoreForOwner:bubble];
+            return;
+        }
+        DKChatGlassStore *store = [DKChatGlassStore storeForOwner:bubble create:YES];
+        if (store.syncing) return;
+        CGRect frame = bubble.bounds;
+        frame.size.width -= [objc_getAssociatedObject(bubble, &kDKChatAnchorInsetKey) doubleValue];
+        [store beginWithClear:DKPrefBool(DKKeyChatInputGlassClear) style:DKChatInputStyle(input)];
+        [store clearFillOfShapeLayer:bubble.shapeLayer];
+        [store clearShadowOfView:bubble];
+        [store placeGlassFor:bubble in:bubble frame:frame shape:DKChatGlassShapeRounded
+                      radius:CGRectGetHeight(frame) * 0.5 interactive:YES tint:nil];
+        [store end];
+    }
+}
+
 void DKChatFloatingGlassRefresh(void) {
     if (!NSThread.isMainThread) {
         dispatch_async(dispatch_get_main_queue(), ^{ DKChatFloatingGlassRefresh(); });
@@ -236,6 +262,7 @@ void DKChatFloatingGlassRefresh(void) {
     for (UIView *cell in gDKChatPhotoAssetCells.allObjects) DKChatPhotoAssetCellSync((UICollectionViewCell *)cell);
     for (UIView *cell in gDKChatPhotoAddCells.allObjects) DKChatPhotoAddCellSync((UICollectionViewCell *)cell);
     for (UIView *tips in gDKChatBottomTips.allObjects) DKChatBottomTipsSync(tips);
+    for (UIView *bubble in gDKChatAnchorBubbles.allObjects) DKChatAnchorBubbleSync((AWEIMAnchorBubbleView *)bubble);
 }
 
 %group DKChatFloatingGlassHooks
@@ -320,6 +347,26 @@ void DKChatFloatingGlassRefresh(void) {
     DKChatBottomTipsSync(self);
 }
 %end
+%hook AWEIMAnchorNavigationComponent
+- (double)containerRightPadding {
+    return DKChatAnchorPadding(self, %orig);
+}
+%end
+// 换文案与加宽经布局回调重排，出现时挂进聊天页；主题重载经 setFillColor: 重写白底。
+%hook AWEIMAnchorBubbleView
+- (void)layoutSubviews {
+    %orig;
+    DKChatAnchorBubbleSync(self);
+}
+- (void)didMoveToWindow {
+    %orig;
+    DKChatAnchorBubbleSync(self);
+}
+- (void)setFillColor:(UIColor *)color {
+    %orig;
+    DKChatAnchorBubbleSync(self);
+}
+%end
 %end
 
 %ctor {
@@ -328,6 +375,7 @@ void DKChatFloatingGlassRefresh(void) {
     gDKChatPhotoAssetCells = [NSHashTable weakObjectsHashTable];
     gDKChatPhotoAddCells = [NSHashTable weakObjectsHashTable];
     gDKChatBottomTips = [NSHashTable weakObjectsHashTable];
+    gDKChatAnchorBubbles = [NSHashTable weakObjectsHashTable];
     if (DKGlassOSAvailable()) {
         %init(DKChatFloatingGlassHooks);
     }
