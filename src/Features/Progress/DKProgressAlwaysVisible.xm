@@ -4,11 +4,16 @@
 #import "DouyinHeaders.h"
 #import "DKKeys.h"
 #import "DKSettings.h"
+#import "DKSettingsInternal.h"
 #import "DKUtils.h"
 
 static NSHashTable<AWEDProgressStateChangeContainer *> *gDKProgressStates;
 // 诊断读取抖音原判定时置位，判定放行原值。
 static BOOL gDKProgressNativeQuery;
+
+static BOOL DKProgressHiddenOn(void) {
+    return DKPrefBool(DKKeyProgressHidden) && !gDKProgressNativeQuery;
+}
 
 static BOOL DKProgressAlwaysVisibleOn(void) {
     return DKPrefBool(DKKeyProgressAlwaysVisible) && !gDKProgressNativeQuery;
@@ -29,8 +34,9 @@ static NSString *DKProgressTransparentText(BOOL transparent) {
 NSString *DKProgressAlwaysVisibleStatus(void) {
     NSArray<AWEDProgressStateChangeContainer *> *states = gDKProgressStates.allObjects;
     NSMutableString *out = [NSMutableString string];
-    [out appendFormat:@"进度条常显=%@  已见状态机=%lu  即时刷新入口=%@\n",
-        DKPrefBool(DKKeyProgressAlwaysVisible) ? @"开" : @"关", (unsigned long)states.count,
+    [out appendFormat:@"进度条常显=%@  进度条隐藏=%@  已见状态机=%lu  即时刷新入口=%@\n",
+        DKPrefBool(DKKeyProgressAlwaysVisible) ? @"开" : @"关",
+        DKPrefBool(DKKeyProgressHidden) ? @"开" : @"关", (unsigned long)states.count,
         [NSClassFromString(@"AWEDProgressStateChangeContainer")
             instancesRespondToSelector:@selector(reapplyCurrentStateAppearance)] ? @"有" : @"无"];
     if (!states.count) {
@@ -60,6 +66,8 @@ NSString *DKProgressAlwaysVisibleStatus(void) {
 
 // 常态透明判定即「较短视频不常驻显示进度条」的判定，放行即让短视频沿用长视频外观。
 - (BOOL)shouldTransparentProgressSliderOnStableState {
+    if (gDKProgressNativeQuery) return %orig;
+    if (DKProgressHiddenOn()) return YES;
     if (DKProgressAlwaysVisibleOn()) return NO;
     return %orig;
 }
@@ -76,14 +84,37 @@ NSString *DKProgressAlwaysVisibleStatus(void) {
 
 %end
 
+// 「常显」与「隐藏」互斥：打开一个时先关掉另一个（偏好 + 当前页上的开关），再走原开关逻辑刷新。
+static void DKProgressWrapExclusive(AWESettingItemModel *item, NSString *otherKey) {
+    dispatch_block_t toggle = [item.switchChangedBlock copy];
+    __weak AWESettingItemModel *weakItem = item;
+    item.switchChangedBlock = ^{
+        __strong AWESettingItemModel *it = weakItem;
+        if (!it.isEnable) return;
+        BOOL turningOn = !it.isSwitchOn;
+        if (turningOn && [NSUserDefaults.standardUserDefaults boolForKey:otherKey]) {
+            [NSUserDefaults.standardUserDefaults setBool:NO forKey:otherKey];
+            AWESettingItemModel *other = DKSettingsFindItem(DKSettingsCurrentPage(), otherKey);
+            if (other) other.isSwitchOn = NO;
+            DKSettingsReloadCurrentPage();
+        }
+        if (toggle) toggle();
+    };
+}
+
 %ctor {
     %init;
     DKSettingsRegister(DKKeyProgressAlwaysVisible, ^AWESettingItemModel *{
         AWESettingItemModel *item = DKMakeSwitch(DKKeyProgressAlwaysVisible, @"进度条常显",
             @"所有视频播放时都显示底部进度条，样式与长视频一致。"
-            @"抖音默认只为较长的视频常驻显示进度条，较短的视频要暂停或拖动时才出现。");
-        return DKSettingsOnChange(item, ^{
-            DKProgressAlwaysVisibleRefresh();
-        });
+            @"抖音默认只为较长的视频常驻显示进度条，较短的视频要暂停或拖动时才出现。与「进度条隐藏」互斥。");
+        DKProgressWrapExclusive(item, DKKeyProgressHidden);
+        return DKSettingsOnChange(item, ^{ DKProgressAlwaysVisibleRefresh(); });
+    });
+    DKSettingsRegister(DKKeyProgressHidden, ^AWESettingItemModel *{
+        AWESettingItemModel *item = DKMakeSwitch(DKKeyProgressHidden, @"进度条隐藏",
+            @"播放时隐藏底部进度条；暂停或拖动时仍会出现，可正常拖动。与「进度条常显」互斥。");
+        DKProgressWrapExclusive(item, DKKeyProgressAlwaysVisible);
+        return DKSettingsOnChange(item, ^{ DKProgressAlwaysVisibleRefresh(); });
     });
 }

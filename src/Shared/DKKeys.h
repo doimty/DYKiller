@@ -231,6 +231,8 @@ static NSString *const DKKeyDetailReturnMode = @"DYKillerDetailReturnMode";
 static NSString *const DKKeyDetailSearchMode = @"DYKillerDetailSearchMode";
 // 所有视频常态下都显示底部进度条。
 static NSString *const DKKeyProgressAlwaysVisible = @"DYKillerProgressAlwaysVisible";
+// 播放中隐藏底部进度条；暂停或拖动时仍由抖音显示。
+static NSString *const DKKeyProgressHidden = @"DYKillerProgressHidden";
 // 进度条只显示已播部分：隐藏未播放的那段轨道，显隐仍按抖音原逻辑。
 static NSString *const DKKeyProgressPlayedOnly = @"DYKillerProgressPlayedOnly";
 // 进度条旁的已播 / 总时长：0 关闭 / 1 两端（与进度条同一行）/ 2 右端 · 上方 / 3 右端 · 下方 / 4 两端 · 上方 / 5 两端 · 下方
