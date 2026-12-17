@@ -37,9 +37,11 @@ data = json.load(open(sys.argv[1]))
 runtimes = [r for r in data['runtimes'] if r.get('isAvailable') and r['identifier'].startswith('com.apple.CoreSimulator.SimRuntime.iOS-')]
 assert runtimes, 'No installed iOS simulator runtime'
 runtime = sorted(runtimes, key=lambda r: tuple(map(int, r['version'].split('.'))))[-1]
-devices = [d for d in data['devicetypes'] if 'iPhone' in d['name']]
+existing = [d for d in data['devices'].get(runtime['identifier'], []) if d.get('isAvailable') and 'iPhone' in d['name']]
+device_type = next((d.get('deviceTypeIdentifier') for d in existing if d.get('deviceTypeIdentifier')), None)
+devices = [d for d in data['devicetypes'] if d['name'] == 'iPhone 16 Pro']
 assert devices
-print(devices[-1]['identifier'])
+print(device_type or devices[0]['identifier'])
 print(runtime['identifier'])
 PY
 device_type=$(sed -n '1p' "$test_dir/selection.txt")
