@@ -41,6 +41,7 @@
 #import <math.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
+#import "DKiOS26Compat.h"
 
 // 依赖的抖音/UIKit 私有符号集中在此，抖音改名时只改这里。
 static NSString *const kDKBadgeContainerClass = @"AWENormalModeTabBarBadgeContainerView";
@@ -215,7 +216,7 @@ static CGFloat DKGlassSizeFactor(NSString *key) {
 static UIGlassEffect *DKGlassMakeGlassEffect(UIUserInterfaceStyle style, BOOL interactive)
     API_AVAILABLE(ios(26.0)) {
     BOOL clear = DKGlassTabBarUsesClear();
-    UIGlassEffect *effect = [UIGlassEffect effectWithStyle:
+    UIGlassEffect *effect = [DKGlassEffectClass() effectWithStyle:
         clear ? UIGlassEffectStyleClear : UIGlassEffectStyleRegular];
     if (clear) effect.tintColor = DKGlassTintForStyle(style);
     effect.interactive = interactive;
@@ -289,7 +290,7 @@ static void DKGlassApplyPlatterGlass(UIView *platter, UIUserInterfaceStyle style
 
     // interactive 照抄现有那只。UIKit 给 platter 的原厂配置就是 interactive=YES，整块胶囊的
     // 按压/触摸/高亮动效全从它来；写死 NO 会把这些动效一并抹掉（beta23 踩过）。
-    BOOL interactive = [current isKindOfClass:UIGlassEffect.class]
+    BOOL interactive = [current isKindOfClass:DKGlassEffectClass()]
         ? ((UIGlassEffect *)current).interactive : YES;
     @try {
         [platter setValue:DKGlassMakeGlassEffect(style, interactive) forKey:kDKPlatterGlassKey];
@@ -351,7 +352,7 @@ static void DKGlassObserveStyle(UIView *host) API_AVAILABLE(ios(26.0)) {
     UIWindowScene *scene = host.window.windowScene;
     if (!scene || scene == gObservedScene) return;
     gObservedScene = scene;
-    [scene registerForTraitChanges:@[ UITraitUserInterfaceStyle.class ]
+    [scene registerForTraitChanges:@[ DKTraitUserInterfaceStyleClass() ]
                        withHandler:^(UIWindowScene *changed, __unused UITraitCollection *previous) {
         AWENormalModeTabBar *bar = gDouyinBar;
         UITabBarController *controller = bar ? DKGlassControllerForView(bar) : nil;
@@ -946,7 +947,7 @@ static void DKGlassScheduleMirror(void) {
 static UIVisualEffectView *DKGlassMakePlusKey(id target) API_AVAILABLE(ios(26.0)) {
     UIVisualEffectView *key =
         [[UIVisualEffectView alloc] initWithEffect:DKGlassMakeGlassEffect(gGlassStyle, YES)];
-    key.cornerConfiguration = [UICornerConfiguration capsuleConfiguration];
+    key.cornerConfiguration = [DKCornerConfigurationClass() capsuleConfiguration];
 
     gPlusAccent = [[UIImageView alloc] init];
     gPlusAccent.contentMode = UIViewContentModeScaleAspectFit;

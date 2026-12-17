@@ -210,8 +210,8 @@ static void DKFeedApplyGlass(UIVisualEffectView *shell, UIView *anchor, BOOL fol
         glass.userInteractionEnabled = NO;
         glass.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         CGFloat radius = MAX(shell.layer.cornerRadius, kDKFeedShellRadiusFloor);
-        UICornerRadius *top = [UICornerRadius containerConcentricRadiusWithMinimum:radius];
-        glass.cornerConfiguration = [UICornerConfiguration configurationWithUniformTopRadius:top
+        UICornerRadius *top = [DKCornerRadiusClass() containerConcentricRadiusWithMinimum:radius];
+        glass.cornerConfiguration = [DKCornerConfigurationClass() configurationWithUniformTopRadius:top
                                                                             bottomLeftRadius:nil
                                                                            bottomRightRadius:nil];
         glass.flexSourceView = host;
@@ -234,10 +234,10 @@ static void DKFeedApplyGlass(UIVisualEffectView *shell, UIView *anchor, BOOL fol
 
     UIUserInterfaceStyle override = clear ? UIUserInterfaceStyleUnspecified : style;
     if (glass.overrideUserInterfaceStyle != override) glass.overrideUserInterfaceStyle = override;
-    UIGlassEffect *current = [glass.effect isKindOfClass:UIGlassEffect.class] ? (UIGlassEffect *)glass.effect : nil;
+    UIGlassEffect *current = [glass.effect isKindOfClass:DKGlassEffectClass()] ? (UIGlassEffect *)glass.effect : nil;
     NSString *want = [NSString stringWithFormat:@"%d|%ld", clear, (long)style];
     if (!current || ![objc_getAssociatedObject(glass, &kDKGlassStateKey) isEqualToString:want]) {
-        UIGlassEffect *effect = [UIGlassEffect effectWithStyle:clear ? UIGlassEffectStyleClear : UIGlassEffectStyleRegular];
+        UIGlassEffect *effect = [DKGlassEffectClass() effectWithStyle:clear ? UIGlassEffectStyleClear : UIGlassEffectStyleRegular];
         effect.tintColor = clear ? DKGlassTintForStyle(style) : nil;
         effect.interactive = YES;
         void (^install)(void) = ^{

@@ -17,6 +17,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <math.h>
 #import <objc/runtime.h>
+#import "DKiOS26Compat.h"
 
 static NSString *const kDKShareEffectClass = @"DUXVisualEffectView";
 static NSString *const kDKShareOverlayClass = @"AWEIMShareImpl.ShareAdditionTextView";
@@ -167,7 +168,7 @@ static UIColor *DKShareEffectTint(UIVisualEffectView *glass, BOOL clear, UIUserI
 static UIGlassEffect *DKShareMakeEffect(UIVisualEffectView *glass, BOOL clear,
                                         UIUserInterfaceStyle style)
     API_AVAILABLE(ios(26.0)) {
-    UIGlassEffect *effect = [UIGlassEffect effectWithStyle:
+    UIGlassEffect *effect = [DKGlassEffectClass() effectWithStyle:
         clear ? UIGlassEffectStyleClear : UIGlassEffectStyleRegular];
     effect.tintColor = DKShareEffectTint(glass, clear, style);
     effect.interactive = YES;
@@ -207,7 +208,7 @@ static void DKShareInstallEffect(UIVisualEffectView *glass, BOOL clear, UIUserIn
 static BOOL DKShareGlassNeedsUpdate(UIVisualEffectView *glass, BOOL clear, UIUserInterfaceStyle style)
     API_AVAILABLE(ios(26.0)) {
     if (glass.overrideUserInterfaceStyle != DKShareOverrideStyle(clear, style)) return YES;
-    UIGlassEffect *current = [glass.effect isKindOfClass:UIGlassEffect.class]
+    UIGlassEffect *current = [glass.effect isKindOfClass:DKGlassEffectClass()]
         ? (UIGlassEffect *)glass.effect : nil;
     if (!current) return glass.effect != nil;
     NSNumber *installedClear = objc_getAssociatedObject(glass, &kGlassClearKey);
@@ -246,7 +247,7 @@ static void DKShareObserveStyle(UIView *host) API_AVAILABLE(ios(26.0)) {
     UIWindowScene *scene = host.window.windowScene;
     if (!scene || scene == gObservedScene) return;
     gObservedScene = scene;
-    [scene registerForTraitChanges:@[ UITraitUserInterfaceStyle.class ]
+    [scene registerForTraitChanges:@[ DKTraitUserInterfaceStyleClass() ]
                        withHandler:^(UIWindowScene *changed, __unused UITraitCollection *previous) {
         DKShareApplyStyle(changed.traitCollection.userInterfaceStyle, YES);
     }];
@@ -444,9 +445,9 @@ static UIVisualEffectView *DKShareAttachPanel(UIView *slot, UIView *shell)
         glass = DKShareMakeShell();
         CGFloat radius = shell.layer.cornerRadius;
         if (radius <= 0.0) radius = kDKShareRadiusFloor;
-        UICornerRadius *top = [UICornerRadius containerConcentricRadiusWithMinimum:radius];
+        UICornerRadius *top = [DKCornerRadiusClass() containerConcentricRadiusWithMinimum:radius];
         glass.cornerConfiguration =
-            [UICornerConfiguration configurationWithUniformTopRadius:top
+            [DKCornerConfigurationClass() configurationWithUniformTopRadius:top
                                                     bottomLeftRadius:nil
                                                    bottomRightRadius:nil];
         ((DKGlassFlexView *)glass).flexSourceView = slot;
@@ -530,7 +531,7 @@ static void DKShareApplyCloseOverlay(UIButton *button, UIViewController *control
     UIVisualEffectView *glass = objc_getAssociatedObject(button, &kCloseGlassKey);
     if (!glass) {
         glass = DKShareMakeShell();
-        glass.cornerConfiguration = [UICornerConfiguration capsuleConfiguration];
+        glass.cornerConfiguration = [DKCornerConfigurationClass() capsuleConfiguration];
         ((DKGlassFlexView *)glass).flexSourceView = button;
         objc_setAssociatedObject(button, &kCloseGlassKey, glass, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [gGlassCarriers addObject:glass];
@@ -619,7 +620,7 @@ static void DKShareApplyCell(AWESharePanelFunctionCell *cell) API_AVAILABLE(ios(
     DKShareCircleGlassView *glass = [[DKShareCircleGlassView alloc] initWithEffect:nil];
     glass.userInteractionEnabled = NO;
     glass.translatesAutoresizingMaskIntoConstraints = NO;
-    glass.cornerConfiguration = [UICornerConfiguration capsuleConfiguration];
+    glass.cornerConfiguration = [DKCornerConfigurationClass() capsuleConfiguration];
     glass.flexSourceView = cell;
     objc_setAssociatedObject(cell, &kCellGlassKey, glass, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [gGlassCarriers addObject:glass];
@@ -847,7 +848,7 @@ static void DKShareApplySendButton(UIView *button, UIViewController *controller)
     NSNumber *installedRadius = objc_getAssociatedObject(button, &kButtonRadiusKey);
     if (!installedRadius || installedRadius.doubleValue != radius) {
         glass.cornerConfiguration =
-            [UICornerConfiguration configurationWithUniformRadius:[UICornerRadius fixedRadius:radius]];
+            [DKCornerConfigurationClass() configurationWithUniformRadius:[DKCornerRadiusClass() fixedRadius:radius]];
         objc_setAssociatedObject(button, &kButtonRadiusKey, @(radius), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     [gSendButtons addObject:button];
@@ -1138,7 +1139,7 @@ static void DKShareApplyCardCell(UICollectionViewCell *cell, UIViewController *c
     UIVisualEffectView *glass = DKShareEnsureGlass(cell, &kCardGlassKey, cell);
     glass.autoresizingMask = UIViewAutoresizingNone;
     if (glass.hidden != covered) glass.hidden = covered;
-    if (fresh) glass.cornerConfiguration = [UICornerConfiguration capsuleConfiguration];
+    if (fresh) glass.cornerConfiguration = [DKCornerConfigurationClass() capsuleConfiguration];
     DKSharePlaceGlass(glass, rect, cell, nil);
     DKShareMaterialize(glass, controller);
 }
@@ -1273,9 +1274,9 @@ static void DKShareCommentSync(UIViewController *sheet) API_AVAILABLE(ios(26.0))
     if (slot) {
         CGFloat radius = shell ? shell.layer.cornerRadius : 0.0;
         if (radius <= 0.0) radius = kDKShareRadiusFloor;
-        UICornerRadius *top = [UICornerRadius containerConcentricRadiusWithMinimum:radius];
+        UICornerRadius *top = [DKCornerRadiusClass() containerConcentricRadiusWithMinimum:radius];
         UICornerConfiguration *corners =
-            [UICornerConfiguration configurationWithUniformTopRadius:top
+            [DKCornerConfigurationClass() configurationWithUniformTopRadius:top
                                                     bottomLeftRadius:nil
                                                    bottomRightRadius:nil];
         panel = DKShareApplyPlate(slot, corners, controller);

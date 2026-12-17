@@ -19,6 +19,7 @@
 #import "DKKeys.h"
 #import "DKSettings.h"
 #import "DouyinHeaders.h"
+#import "DKiOS26Compat.h"
 
 static NSHashTable<UIWindowScene *> *gDKChatGlassScenes;
 
@@ -35,7 +36,7 @@ static BOOL DKChatShown(UIView *view, UIView *root) {
 static void DKChatObserveScene(UIWindowScene *scene) API_AVAILABLE(ios(26.0)) {
     if (!scene || [gDKChatGlassScenes containsObject:scene]) return;
     [gDKChatGlassScenes addObject:scene];
-    [scene registerForTraitChanges:@[ UITraitUserInterfaceStyle.class ]
+    [scene registerForTraitChanges:@[ DKTraitUserInterfaceStyleClass() ]
                        withHandler:^(__unused UIWindowScene *changed, __unused UITraitCollection *previous) {
                            DKChatInputRefresh();
                        }];

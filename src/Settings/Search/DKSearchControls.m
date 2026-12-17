@@ -1,10 +1,11 @@
 // 搜索输入控件与玻璃材质，低系统使用系统模糊。
 #import "DKSearchViews.h"
+#import "DKiOS26Compat.h"
 #import <QuartzCore/QuartzCore.h>
 static const NSTimeInterval kDKSearchContentFade = 0.20;
 static UIVisualEffect *DKSearchGlassEffect(void) {
     if (@available(iOS 26.0, *)) {
-        UIGlassEffect *effect = [UIGlassEffect effectWithStyle:UIGlassEffectStyleRegular];
+        UIGlassEffect *effect = [DKGlassEffectClass() effectWithStyle:UIGlassEffectStyleRegular];
         effect.interactive = YES;
         return effect;
     }
@@ -21,7 +22,7 @@ static void DKSearchInstallMaterial(UIVisualEffectView *view) {
 static void DKSearchApplyCapsule(UIVisualEffectView *view) {
     if (!view) return;
     if (@available(iOS 26.0, *)) {
-        view.cornerConfiguration = [UICornerConfiguration capsuleConfiguration];
+        view.cornerConfiguration = [DKCornerConfigurationClass() capsuleConfiguration];
     } else {
         view.layer.cornerRadius = CGRectGetHeight(view.bounds) / 2.0;
         view.layer.cornerCurve = kCACornerCurveContinuous;
@@ -33,7 +34,7 @@ static void DKSearchApplyRadius(UIVisualEffectView *view, CGFloat radius) {
     if (!view) return;
     if (@available(iOS 26.0, *)) {
         view.cornerConfiguration =
-            [UICornerConfiguration configurationWithUniformRadius:[UICornerRadius fixedRadius:radius]];
+            [DKCornerConfigurationClass() configurationWithUniformRadius:[DKCornerRadiusClass() fixedRadius:radius]];
         // 玻璃圆角不裁剪 contentView；表格悬停标题下的滚动边缘效果按矩形绘制，需按同一圆角裁掉。
         view.contentView.layer.cornerRadius = radius;
         view.contentView.layer.cornerCurve = kCACornerCurveContinuous;
@@ -233,7 +234,7 @@ static void DKSearchApplyRadius(UIVisualEffectView *view, CGFloat radius) {
         if (CGRectGetWidth(self.bounds) < 8.0 || CGRectGetHeight(self.bounds) < 8.0) return;
         if (self.effect && fabs(_appliedSpacing - _mergeSpacing) < 0.5) return;
         _appliedSpacing = _mergeSpacing;
-        UIGlassContainerEffect *effect = [[UIGlassContainerEffect alloc] init];
+        UIGlassContainerEffect *effect = [[DKGlassContainerEffectClass() alloc] init];
         effect.spacing = _mergeSpacing;
         [UIView performWithoutAnimation:^{ self.effect = effect; }];
     }

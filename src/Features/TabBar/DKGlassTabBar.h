@@ -9,6 +9,7 @@
 #define DKGlassTabBar_h
 
 #import <UIKit/UIKit.h>
+#import "DKiOS26Compat.h"
 
 #ifdef __cplusplus
 extern "C" {

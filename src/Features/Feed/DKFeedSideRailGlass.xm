@@ -30,6 +30,7 @@
 #import "DKUtils.h"
 #import <objc/runtime.h>
 #import <math.h>
+#import "DKiOS26Compat.h"
 
 // 依赖的抖音类名集中在此，抖音改名时只改这里。
 static NSString *const kDKStackClass = @"AWEElementStackView";
@@ -359,7 +360,7 @@ static void DKFeedSideRailSyncRow(UIView *row) API_AVAILABLE(ios(26.0)) {
     UIWindowScene *scene = row.window.windowScene;
     if (scene && ![gDKFeedSideRailScenes containsObject:scene]) {
         [gDKFeedSideRailScenes addObject:scene];
-        [scene registerForTraitChanges:@[ UITraitUserInterfaceStyle.class ]
+        [scene registerForTraitChanges:@[ DKTraitUserInterfaceStyleClass() ]
                           withHandler:^(__unused UIWindowScene *changed, __unused UITraitCollection *previous) {
             DKFeedSideRailGlassRefresh();
         }];
@@ -374,7 +375,7 @@ static void DKFeedSideRailSyncRow(UIView *row) API_AVAILABLE(ios(26.0)) {
             glass = [[DKGlassFlexView alloc] initWithFrame:target.frame];
             glass.userInteractionEnabled = NO;
             glass.flexSourceView = target.source;
-            glass.cornerConfiguration = [UICornerConfiguration capsuleConfiguration];
+            glass.cornerConfiguration = [DKCornerConfigurationClass() capsuleConfiguration];
             state.discs[key] = glass;
         }
         if (!CGRectEqualToRect(glass.frame, target.frame)) glass.frame = target.frame;
@@ -386,7 +387,7 @@ static void DKFeedSideRailSyncRow(UIView *row) API_AVAILABLE(ios(26.0)) {
         if (glass.superview != row) [row insertSubview:glass atIndex:0];
         if (state.clear != clear || state.style != style || glass.effect == nil) {
             glass.overrideUserInterfaceStyle = style;
-            UIGlassEffect *effect = [UIGlassEffect effectWithStyle:
+            UIGlassEffect *effect = [DKGlassEffectClass() effectWithStyle:
                 clear ? UIGlassEffectStyleClear : UIGlassEffectStyleRegular];
             if (clear) effect.tintColor = DKGlassTintForStyle(style);
             effect.interactive = YES;

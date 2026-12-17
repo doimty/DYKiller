@@ -16,6 +16,7 @@
 #import <objc/runtime.h>
 #import <QuartzCore/QuartzCore.h>
 #import <UIKit/UIKit.h>
+#import "DKiOS26Compat.h"
 
 static NSString *DKRuntimeCString(const char *value) {
     if (!value) return @"";

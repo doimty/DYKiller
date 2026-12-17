@@ -12,6 +12,7 @@
 #import "DKUtils.h"
 
 #import <objc/runtime.h>
+#import "DKiOS26Compat.h"
 
 static const NSTimeInterval kDKNotiGlassAnimation = 0.25;
 static const CGFloat kDKNotiNativeCorner = 12.0;
@@ -85,7 +86,7 @@ static UIColor *DKNotiTint(BOOL clear, UIUserInterfaceStyle style) {
 
 static UIGlassEffect *DKNotiMakeEffect(BOOL clear, UIUserInterfaceStyle style)
     API_AVAILABLE(ios(26.0)) {
-    UIGlassEffect *effect = [UIGlassEffect effectWithStyle:
+    UIGlassEffect *effect = [DKGlassEffectClass() effectWithStyle:
         clear ? UIGlassEffectStyleClear : UIGlassEffectStyleRegular];
     effect.tintColor = DKNotiTint(clear, style);
     effect.interactive = YES;
@@ -117,7 +118,7 @@ static void DKNotiInstallEffect(UIVisualEffectView *glass, BOOL clear, UIUserInt
 static BOOL DKNotiGlassNeedsUpdate(UIVisualEffectView *glass, BOOL clear, UIUserInterfaceStyle style)
     API_AVAILABLE(ios(26.0)) {
     if (glass.overrideUserInterfaceStyle != DKNotiOverrideStyle(clear, style)) return YES;
-    UIGlassEffect *current = [glass.effect isKindOfClass:UIGlassEffect.class]
+    UIGlassEffect *current = [glass.effect isKindOfClass:DKGlassEffectClass()]
         ? (UIGlassEffect *)glass.effect : nil;
     if (!current) return glass.effect != nil;
     NSNumber *installedClear = objc_getAssociatedObject(glass, &kGlassClearKey);
@@ -168,7 +169,7 @@ static void DKNotiObserveStyle(UIView *host) API_AVAILABLE(ios(26.0)) {
     UIWindowScene *scene = host.window.windowScene;
     if (!scene || scene == gObservedScene) return;
     gObservedScene = scene;
-    [scene registerForTraitChanges:@[ UITraitUserInterfaceStyle.class ]
+    [scene registerForTraitChanges:@[ DKTraitUserInterfaceStyleClass() ]
                        withHandler:^(UIWindowScene *changed, __unused UITraitCollection *previous) {
         DKNotiApplyStyle(changed.traitCollection.userInterfaceStyle, YES);
     }];
@@ -246,7 +247,7 @@ static UICornerConfiguration *DKNotiCardCornerConfig(UIView *view) API_AVAILABLE
     if (capsule < native) capsule = native;
     CGFloat radius = native + (capsule - native) * DKNotiCornerProgress();
     view.layer.cornerRadius = radius;
-    return [UICornerConfiguration configurationWithUniformRadius:[UICornerRadius fixedRadius:radius]];
+    return [DKCornerConfigurationClass() configurationWithUniformRadius:[DKCornerRadiusClass() fixedRadius:radius]];
 }
 
 static void DKNotiApplyCardShape(UIView *view, UIVisualEffectView *glass) API_AVAILABLE(ios(26.0)) {
@@ -264,7 +265,7 @@ static void DKNotiApplyCapsule(UIView *view) API_AVAILABLE(ios(26.0)) {
     if (!view) return;
     DKNotiRememberCorners(view);
     if ([view respondsToSelector:@selector(setCornerConfiguration:)]) {
-        view.cornerConfiguration = [UICornerConfiguration capsuleConfiguration];
+        view.cornerConfiguration = [DKCornerConfigurationClass() capsuleConfiguration];
     }
     CGFloat height = CGRectGetHeight(view.bounds);
     if (height >= 1.0) view.layer.cornerRadius = height * 0.5;
@@ -531,7 +532,7 @@ static void DKNotiApplyBadge(UIView *badge) API_AVAILABLE(ios(26.0)) {
     UIVisualEffectView *glass = objc_getAssociatedObject(badge, &kBadgeGlassKey);
     if (!glass) {
         glass = DKNotiMakeShell();
-        glass.cornerConfiguration = [UICornerConfiguration capsuleConfiguration];
+        glass.cornerConfiguration = [DKCornerConfigurationClass() capsuleConfiguration];
         ((DKGlassFlexView *)glass).flexSourceView = badge;
         objc_setAssociatedObject(badge, &kBadgeGlassKey, glass, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [gGlassCarriers addObject:glass];

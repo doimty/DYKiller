@@ -4,6 +4,7 @@
 //
 
 #import "DKChatTopBlur.h"
+#import "DKiOS26Compat.h"
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 

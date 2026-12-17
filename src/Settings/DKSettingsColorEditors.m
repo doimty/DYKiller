@@ -8,6 +8,7 @@
 #import "DKColorHex.h"
 #import <math.h>
 #import <objc/runtime.h>
+#import "DKiOS26Compat.h"
 
 static UIColor *DKColorFromHex(NSString *hex) {
     NSString *canonical = DKColorHexNormalizeAlpha(hex);
@@ -116,7 +117,7 @@ static UIUserInterfaceStyle DKSettingsAppearanceStyle(UIViewController *presente
     if (!scene) return;
     if (@available(iOS 17.0, *)) {
         __weak typeof(self) weakSelf = self;
-        self.traitRegistration = [scene registerForTraitChanges:@[ UITraitUserInterfaceStyle.class ]
+        self.traitRegistration = [scene registerForTraitChanges:@[ DKTraitUserInterfaceStyleClass() ]
                                                      withHandler:^(__unused UIWindowScene *changedScene,
                                                                    __unused UITraitCollection *previousCollection) {
             [weakSelf updateAppearance];

@@ -3,6 +3,7 @@
 #import "DKPromptView.h"
 #import <QuartzCore/QuartzCore.h>
 #import <math.h>
+#import "DKiOS26Compat.h"
 
 UIWindow *DKPromptWindowForScene(UIWindowScene *scene) {
     if (!scene) {
@@ -61,7 +62,7 @@ static void DKPromptClose(DKPromptSession *session, DKPromptDismissReason reason
         self.userInteractionEnabled = NO;
         self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         if (@available(iOS 17.0, *)) {
-            [self registerForTraitChanges:@[ UITraitUserInterfaceStyle.class ]
+            [self registerForTraitChanges:@[ DKTraitUserInterfaceStyleClass() ]
                               withHandler:^(DKPromptWindowObserver *view, __unused UITraitCollection *previous) {
                 if (view.onLayout) view.onLayout();
             }];

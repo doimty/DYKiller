@@ -7,6 +7,7 @@
 #import "DKUtils.h"
 #import <objc/runtime.h>
 #import <math.h>
+#import "DKiOS26Compat.h"
 
 @interface DKPlaybackGlassState : NSObject
 @property (nonatomic, strong) DKGlassFlexView *glass;
@@ -42,7 +43,7 @@ static void DKPlaybackGlassSync(UIView *host, CGRect frame, BOOL enabled, BOOL i
     UIWindowScene *scene = host.window.windowScene;
     if (scene && ![gDKPlaybackGlassScenes containsObject:scene]) {
         [gDKPlaybackGlassScenes addObject:scene];
-        [scene registerForTraitChanges:@[ UITraitUserInterfaceStyle.class ]
+        [scene registerForTraitChanges:@[ DKTraitUserInterfaceStyleClass() ]
                           withHandler:^(__unused UIWindowScene *changed, __unused UITraitCollection *previous) {
             DKPlaybackOverlayGlassRefresh();
         }];
@@ -56,7 +57,7 @@ static void DKPlaybackGlassSync(UIView *host, CGRect frame, BOOL enabled, BOOL i
         state.glass = [[DKGlassFlexView alloc] initWithFrame:frame];
         state.glass.userInteractionEnabled = NO;
         state.glass.flexSourceView = interactive ? host : nil;
-        state.glass.cornerConfiguration = [UICornerConfiguration capsuleConfiguration];
+        state.glass.cornerConfiguration = [DKCornerConfigurationClass() capsuleConfiguration];
         objc_setAssociatedObject(host, &kDKPlaybackGlassKey, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     // 宿主重建子视图时可能连同玻璃一起移除，玻璃始终挂回原生内容下方。
@@ -67,7 +68,7 @@ static void DKPlaybackGlassSync(UIView *host, CGRect frame, BOOL enabled, BOOL i
         state.clear = clear;
         state.style = style;
         state.glass.overrideUserInterfaceStyle = style;
-        UIGlassEffect *effect = [UIGlassEffect effectWithStyle:
+        UIGlassEffect *effect = [DKGlassEffectClass() effectWithStyle:
             clear ? UIGlassEffectStyleClear : UIGlassEffectStyleRegular];
         if (clear) effect.tintColor = DKGlassTintForStyle(style);
         effect.interactive = interactive;

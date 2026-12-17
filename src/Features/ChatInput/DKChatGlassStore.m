@@ -4,6 +4,7 @@
 //
 
 #import "DKChatGlassStore.h"
+#import "DKiOS26Compat.h"
 #import "DKGlassFlexView.h"
 #import "DKUtils.h"
 #import <math.h>
@@ -590,11 +591,11 @@ static BOOL DKChatGlassSitsAtBack(UIView *glass, UIView *carrier) {
     if (!slot.configured || slot.shape != shape || slot.radius != radius) {
         slot.shape = shape;
         slot.radius = radius;
-        UICornerRadius *fixed = [UICornerRadius fixedRadius:radius];
+        UICornerRadius *fixed = [DKCornerRadiusClass() fixedRadius:radius];
         glass.cornerConfiguration = shape == DKChatGlassShapeCard
-            ? [UICornerConfiguration configurationWithUniformTopRadius:fixed
-                                                   uniformBottomRadius:[UICornerRadius containerConcentricRadiusWithMinimum:radius]]
-            : [UICornerConfiguration configurationWithUniformRadius:fixed];
+            ? [DKCornerConfigurationClass() configurationWithUniformTopRadius:fixed
+                                                          uniformBottomRadius:[DKCornerRadiusClass() containerConcentricRadiusWithMinimum:radius]]
+            : [DKCornerConfigurationClass() configurationWithUniformRadius:fixed];
     }
     BOOL tintChanged = slot.tint != tint && ![slot.tint isEqual:tint];
     if (!slot.configured || slot.clear != _clear || slot.style != _style || slot.interactive != interactive || tintChanged) {
@@ -603,7 +604,7 @@ static BOOL DKChatGlassSitsAtBack(UIView *glass, UIView *carrier) {
         slot.interactive = interactive;
         slot.tint = tint;
         glass.overrideUserInterfaceStyle = _clear ? UIUserInterfaceStyleUnspecified : _style;
-        UIGlassEffect *effect = [UIGlassEffect effectWithStyle:_clear ? UIGlassEffectStyleClear : UIGlassEffectStyleRegular];
+        UIGlassEffect *effect = [DKGlassEffectClass() effectWithStyle:_clear ? UIGlassEffectStyleClear : UIGlassEffectStyleRegular];
         effect.interactive = interactive;
         effect.tintColor = tint ?: (_clear ? DKGlassTintForStyle(_style) : nil);
         if (_animateSlotChanges && !slot.configured) {

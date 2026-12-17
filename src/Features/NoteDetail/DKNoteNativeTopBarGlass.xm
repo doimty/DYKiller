@@ -347,7 +347,7 @@ static UIView *DKNoteGlassCarrier(UIView *bar, DKNoteNativeGlassState *state) {
     }
     container.frame = bar.bounds;
     if (!container.effect && !CGRectIsEmpty(container.bounds)) {
-        UIGlassContainerEffect *effect = [UIGlassContainerEffect new];
+        UIGlassContainerEffect *effect = [DKGlassContainerEffectClass() new];
         effect.spacing = kDKNoteGlassMergeSpacing;
         [UIView performWithoutAnimation:^{ container.effect = effect; }];
     }

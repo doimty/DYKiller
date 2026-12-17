@@ -292,7 +292,7 @@ static CGFloat DKPromptTextHeight(UILabel *label, CGFloat width, CGFloat lineHei
     self.material.clipsToBounds = blur;
     if (@available(iOS 26.0, *)) {
         self.material.cornerConfiguration =
-            [UICornerConfiguration configurationWithUniformRadius:[UICornerRadius fixedRadius:21.0]];
+            [DKCornerConfigurationClass() configurationWithUniformRadius:[DKCornerRadiusClass() fixedRadius:21.0]];
     }
 }
 
@@ -300,7 +300,7 @@ static CGFloat DKPromptTextHeight(UILabel *label, CGFloat width, CGFloat lineHei
     if (self.materialKind != DKPromptMaterialBlur && DKGlassOSAvailable()) {
         if (@available(iOS 26.0, *)) {
             BOOL clear = self.materialKind == DKPromptMaterialClear;
-            UIGlassEffect *effect = [UIGlassEffect effectWithStyle:clear ? UIGlassEffectStyleClear : UIGlassEffectStyleRegular];
+            UIGlassEffect *effect = [DKGlassEffectClass() effectWithStyle:clear ? UIGlassEffectStyleClear : UIGlassEffectStyleRegular];
             effect.tintColor = clear ? DKGlassTintForStyle(self.style) : nil;
             effect.interactive = YES;
             return effect;

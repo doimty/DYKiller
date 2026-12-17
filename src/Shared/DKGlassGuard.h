@@ -7,6 +7,7 @@
 #define DKGlassGuard_h
 
 #import <Foundation/Foundation.h>
+#import "DKiOS26Compat.h"
 
 #ifdef __cplusplus
 extern "C" {

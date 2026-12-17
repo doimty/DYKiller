@@ -7,6 +7,7 @@
 //
 
 #import "DKTopChannelCapsule.h"
+#import "DKiOS26Compat.h"
 
 #import "DKGlassFlexView.h"
 #import "DKUtils.h"
@@ -45,7 +46,7 @@ BOOL DKTopChannelArrowContainsPoint(UIView *arrow, CGPoint point, BOOL *handled)
 
 API_AVAILABLE(ios(26.0))
 static UIGlassEffect *DKTopBarGlassMakeEffect(DKTopBarGlassMaterial material, UIColor *tint, BOOL interactive) {
-    UIGlassEffect *effect = [UIGlassEffect effectWithStyle:
+    UIGlassEffect *effect = [DKGlassEffectClass() effectWithStyle:
         material.clear ? UIGlassEffectStyleClear : UIGlassEffectStyleRegular];
     effect.tintColor = tint;
     effect.interactive = interactive;
@@ -77,7 +78,7 @@ UIVisualEffectView *DKTopBarGlassMakeView(UIView *touchSource) {
     DKGlassFlexView *glass = [[DKGlassFlexView alloc] initWithEffect:nil];
     glass.flexSourceView = touchSource;
     glass.userInteractionEnabled = NO;
-    glass.cornerConfiguration = [UICornerConfiguration capsuleConfiguration];
+    glass.cornerConfiguration = [DKCornerConfigurationClass() capsuleConfiguration];
     return glass;
 }
 

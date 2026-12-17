@@ -52,6 +52,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 #import <math.h>
+#import "DKiOS26Compat.h"
 
 #pragma mark - 采集小工具
 

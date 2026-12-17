@@ -1,0 +1,26 @@
+workflows:
+  dykiller-sdk165:
+    name: DYKiller roothide (iOS 16.5 SDK compat check)
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      vars:
+        THEOS_LOGOS_REV: a62370066a97e36d59b200a9fa10c5091f5e8972
+        DYKILLER_MIN_IOS_SDK: "0"
+    scripts:
+      - name: Setup Theos (roothide) + theos/sdks
+        script: |
+          export THEOS_DIR="$CM_BUILD_DIR/theos" GITHUB_WORKSPACE="$CM_BUILD_DIR"
+          bash .github/scripts/setup-theos.sh
+          ls "$CM_BUILD_DIR/theos/sdks"
+      - name: Build roothide with iPhoneOS16.5.sdk
+        script: |
+          export THEOS="$CM_BUILD_DIR/theos"
+          export PATH="$(brew --prefix make)/libexec/gnubin:$PATH"
+          rm -rf packages && mkdir -p packages
+          make -k package-roothide FINALPACKAGE=1 TARGET=iphone:clang:16.5:14.0 _THEOS_MAKEFLAGS=--keep-going 2>&1 | tee build.log
+          test "${PIPESTATUS[0]}" -eq 0
+          ls -la packages
+    artifacts:
+      - packages/*.deb
+      - build.log

@@ -6,6 +6,7 @@
 #import "DKSettingsInternal.h"
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
+#import "DKiOS26Compat.h"
 static const CGFloat kDKSearchPanelMinHeight = 44.0;
 static const CGFloat kDKSearchRowMinHeight = 52.0;
 // 展开：整行容器上移；胶囊先从圆钮向左拉长（右端仍在圆钮下方，两者是一块玻璃），
@@ -211,7 +212,7 @@ static void DKSearchFadeLater(NSTimeInterval delay, NSTimeInterval duration, voi
         _observedScene = scene;
         if (!scene) return;
         __weak typeof(self) weakSelf = self;
-        _sceneTraitToken = [scene registerForTraitChanges:@[ UITraitUserInterfaceStyle.class ]
+        _sceneTraitToken = [scene registerForTraitChanges:@[ DKTraitUserInterfaceStyleClass() ]
                                               withHandler:^(__unused UIWindowScene *changed,
                                                             __unused UITraitCollection *previous) {
             [weakSelf dkApplyAppearance];

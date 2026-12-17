@@ -13,6 +13,7 @@
 
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
+#import "DKiOS26Compat.h"
 
 static const NSTimeInterval kDKTipsGlassAnimation = 0.25;
 static const CGFloat kDKTipsRadiusFloor = 12.0;
@@ -62,7 +63,7 @@ static UIColor *DKTipsTint(BOOL clear, UIUserInterfaceStyle style) {
 
 static UIGlassEffect *DKTipsMakeEffect(BOOL clear, UIUserInterfaceStyle style)
     API_AVAILABLE(ios(26.0)) {
-    UIGlassEffect *effect = [UIGlassEffect effectWithStyle:
+    UIGlassEffect *effect = [DKGlassEffectClass() effectWithStyle:
         clear ? UIGlassEffectStyleClear : UIGlassEffectStyleRegular];
     effect.tintColor = DKTipsTint(clear, style);
     effect.interactive = YES;
@@ -94,7 +95,7 @@ static void DKTipsInstallEffect(UIVisualEffectView *glass, BOOL clear, UIUserInt
 static BOOL DKTipsGlassNeedsUpdate(UIVisualEffectView *glass, BOOL clear, UIUserInterfaceStyle style)
     API_AVAILABLE(ios(26.0)) {
     if (glass.overrideUserInterfaceStyle != DKTipsOverrideStyle(clear, style)) return YES;
-    UIGlassEffect *current = [glass.effect isKindOfClass:UIGlassEffect.class]
+    UIGlassEffect *current = [glass.effect isKindOfClass:DKGlassEffectClass()]
         ? (UIGlassEffect *)glass.effect : nil;
     if (!current) return glass.effect != nil;
     NSNumber *installedClear = objc_getAssociatedObject(glass, &kGlassClearKey);
@@ -139,7 +140,7 @@ static void DKTipsObserveStyle(UIView *host) API_AVAILABLE(ios(26.0)) {
     UIWindowScene *scene = host.window.windowScene;
     if (!scene || scene == gObservedScene) return;
     gObservedScene = scene;
-    [scene registerForTraitChanges:@[ UITraitUserInterfaceStyle.class ]
+    [scene registerForTraitChanges:@[ DKTraitUserInterfaceStyleClass() ]
                        withHandler:^(UIWindowScene *changed, __unused UITraitCollection *previous) {
         DKTipsApplyStyle(changed.traitCollection.userInterfaceStyle, YES);
     }];
@@ -250,7 +251,7 @@ static UICornerConfiguration *DKTipsCornerConfig(UIView *container, UIView *shar
     CGFloat radius = container.layer.cornerRadius;
     if (radius <= 0.0) radius = shareView.layer.cornerRadius;
     if (radius <= 0.0) radius = kDKTipsRadiusFloor;
-    return [UICornerConfiguration configurationWithUniformRadius:[UICornerRadius fixedRadius:radius]];
+    return [DKCornerConfigurationClass() configurationWithUniformRadius:[DKCornerRadiusClass() fixedRadius:radius]];
 }
 
 static UIVisualEffectView *DKTipsAttachCard(AWEIMBottomTipsContainerView *container,

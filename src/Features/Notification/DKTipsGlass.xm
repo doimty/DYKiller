@@ -6,6 +6,7 @@
 #import "DKSettings.h"
 #import "DKUtils.h"
 #import <objc/runtime.h>
+#import "DKiOS26Compat.h"
 
 @interface DKTipsGlassState : NSObject
 @property (nonatomic, weak) UIView *plate;
@@ -84,7 +85,7 @@ static void DKTipsGlassSync(UIView *host) API_AVAILABLE(ios(26.0)) {
     UIWindowScene *scene = host.window.windowScene;
     if (scene && ![gDKTipsGlassScenes containsObject:scene]) {
         [gDKTipsGlassScenes addObject:scene];
-        [scene registerForTraitChanges:@[ UITraitUserInterfaceStyle.class ]
+        [scene registerForTraitChanges:@[ DKTraitUserInterfaceStyleClass() ]
                           withHandler:^(__unused UIWindowScene *changed, __unused UITraitCollection *previous) {
             DKTipsGlassRefresh();
         }];
@@ -126,14 +127,14 @@ static void DKTipsGlassSync(UIView *host) API_AVAILABLE(ios(26.0)) {
     CGFloat radius = plate.layer.cornerRadius;
     if (fresh || state.radius != radius) {
         state.radius = radius;
-        state.glass.cornerConfiguration = [UICornerConfiguration configurationWithUniformRadius:
-            [UICornerRadius fixedRadius:radius]];
+        state.glass.cornerConfiguration = [DKCornerConfigurationClass() configurationWithUniformRadius:
+            [DKCornerRadiusClass() fixedRadius:radius]];
     }
     if (fresh || state.clear != clear || state.style != style) {
         state.clear = clear;
         state.style = style;
         state.glass.overrideUserInterfaceStyle = clear ? UIUserInterfaceStyleUnspecified : style;
-        UIGlassEffect *effect = [UIGlassEffect effectWithStyle:
+        UIGlassEffect *effect = [DKGlassEffectClass() effectWithStyle:
             clear ? UIGlassEffectStyleClear : UIGlassEffectStyleRegular];
         if (clear) effect.tintColor = DKGlassTintForStyle(style);
         effect.interactive = YES;

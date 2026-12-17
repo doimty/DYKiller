@@ -52,6 +52,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <math.h>
 #import <objc/runtime.h>
+#import "DKiOS26Compat.h"
 
 // 依赖的抖音类名集中在此，抖音改名时只改这里。
 static NSString *const kDKInnerControllerClass =
@@ -177,7 +178,7 @@ static UIColor *DKCommentGlassTint(BOOL clear, UIUserInterfaceStyle style) {
 
 static UIGlassEffect *DKMakeCommentGlassEffect(BOOL clear, UIUserInterfaceStyle style)
     API_AVAILABLE(ios(26.0)) {
-    UIGlassEffect *effect = [UIGlassEffect effectWithStyle:
+    UIGlassEffect *effect = [DKGlassEffectClass() effectWithStyle:
         clear ? UIGlassEffectStyleClear : UIGlassEffectStyleRegular];
     effect.tintColor = DKCommentGlassTint(clear, style);
     effect.interactive = YES;
@@ -225,7 +226,7 @@ static void DKInstallGlassEffect(UIVisualEffectView *glass, UIGlassEffect *effec
 // 全屏切外观那条最后查明是全屏容器底色被重刷，与材质无关。
 static BOOL DKGlassNeedsAppearance(UIVisualEffectView *glass, BOOL clear, UIUserInterfaceStyle style)
     API_AVAILABLE(ios(26.0)) {
-    UIGlassEffect *current = [glass.effect isKindOfClass:UIGlassEffect.class]
+    UIGlassEffect *current = [glass.effect isKindOfClass:DKGlassEffectClass()]
         ? (UIGlassEffect *)glass.effect : nil;
     if (!current) return glass.effect != nil;
 
@@ -265,7 +266,7 @@ static void DKObserveGlassStyle(UIView *host) API_AVAILABLE(ios(26.0)) {
     UIWindowScene *scene = host.window.windowScene;
     if (!scene || scene == gObservedScene) return;
     gObservedScene = scene;
-    [scene registerForTraitChanges:@[ UITraitUserInterfaceStyle.class ]
+    [scene registerForTraitChanges:@[ DKTraitUserInterfaceStyleClass() ]
                        withHandler:^(UIWindowScene *changed, __unused UITraitCollection *previous) {
         DKApplyGlassStyle(changed.traitCollection.userInterfaceStyle, YES);
     }];
@@ -399,7 +400,7 @@ static void DKApplyGlassShape(UIVisualEffectView *glass, UIView *slot, DKGlassSh
     // 必须显式写回 0 半径，不能留着上一次的圆角。
     if (shape == DKGlassShapeBarFlat) {
         glass.cornerConfiguration =
-            [UICornerConfiguration configurationWithUniformRadius:[UICornerRadius fixedRadius:0.0]];
+            [DKCornerConfigurationClass() configurationWithUniformRadius:[DKCornerRadiusClass() fixedRadius:0.0]];
         return;
     }
     // 输入框：跟随抖音写在槽位上的圆角，不写死 capsule。抖音恒写 18——常驻 36pt 高时它等于半高、
@@ -408,16 +409,16 @@ static void DKApplyGlassShape(UIVisualEffectView *glass, UIView *slot, DKGlassSh
     if (shape == DKGlassShapeField) {
         CGFloat radius = slot.layer.cornerRadius;
         glass.cornerConfiguration = radius > 0.0
-            ? [UICornerConfiguration configurationWithUniformRadius:[UICornerRadius fixedRadius:radius]]
-            : [UICornerConfiguration capsuleConfiguration];
+            ? [DKCornerConfigurationClass() configurationWithUniformRadius:[DKCornerRadiusClass() fixedRadius:radius]]
+            : [DKCornerConfigurationClass() capsuleConfiguration];
         return;
     }
 
     CGFloat floor = slot.layer.cornerRadius;
     if (floor <= 0.0) floor = kDKTopRadiusFloor;
-    UICornerRadius *top = [UICornerRadius containerConcentricRadiusWithMinimum:floor];
+    UICornerRadius *top = [DKCornerRadiusClass() containerConcentricRadiusWithMinimum:floor];
     glass.cornerConfiguration =
-        [UICornerConfiguration configurationWithUniformTopRadius:top
+        [DKCornerConfigurationClass() configurationWithUniformTopRadius:top
                                                 bottomLeftRadius:nil
                                                bottomRightRadius:nil];
 }

@@ -317,7 +317,7 @@ static void DKPadSyncGlass(UIView *bar, NSArray<DKPadSegment *> *segments, DKPad
         if (i == glasses.count) {
             DKGlassFlexView *glass = [[DKGlassFlexView alloc] initWithFrame:CGRectZero];
             glass.userInteractionEnabled = NO;
-            glass.cornerConfiguration = [UICornerConfiguration capsuleConfiguration];
+            glass.cornerConfiguration = [DKCornerConfigurationClass() capsuleConfiguration];
             [glasses addObject:glass];
         }
         DKGlassFlexView *glass = glasses[i];
