@@ -21,13 +21,13 @@ API_AVAILABLE(ios(26.0))
 @property (nonatomic) CGFloat spacing;
 @end
 
-API_AVAILABLE(ios(26.0))
+// 16.5 SDK stub: no class-level availability so property/variable types compile; runtime goes through NSClassFromString.
 @interface UICornerRadius : NSObject
 + (instancetype)fixedRadius:(CGFloat)radius;
 + (instancetype)containerConcentricRadiusWithMinimum:(CGFloat)minimum;
 @end
 
-API_AVAILABLE(ios(26.0))
+// 16.5 SDK stub: no class-level availability so property/variable types compile; runtime goes through NSClassFromString.
 @interface UICornerConfiguration : NSObject
 + (instancetype)configurationWithUniformRadius:(UICornerRadius *)radius;
 + (instancetype)configurationWithUniformTopRadius:(UICornerRadius *)topRadius
