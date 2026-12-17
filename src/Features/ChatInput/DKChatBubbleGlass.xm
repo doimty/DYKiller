@@ -140,7 +140,7 @@ static BOOL DKChatBubbleIsChatView(UIView *view) {
 
 // 通用不透明底色清除：不按类名猜，凡是带不透明底色、又不是图片/文字/视频载体的子视图都清。
 // 仓库的清底色只在首次记录原始值，重复清同一视图不会把已清掉的透明色记成恢复值；开关关掉或复用时逐项还原。
-static void DKChatBubbleClearOpaqueBackings(DKChatGlassStore *store, UIView *root, NSInteger depth) {
+static void DKChatBubbleClearOpaqueBackings(DKChatGlassStore *store, UIView *root, NSInteger depth) API_AVAILABLE(ios(26.0)) {
     if (!store || !root || depth <= 0) return;
     Class textKitClass = NSClassFromString(@"IESIMTextKitLabel");
     for (UIView *sub in root.subviews) {
@@ -162,7 +162,7 @@ static void DKChatBubbleClearOpaqueBackings(DKChatGlassStore *store, UIView *roo
 // 是别路的玻璃、且与本轮要盖的区域基本重合（同一块地方两条路都盖），就复用它、只刷新 frame；
 // 是别路的玻璃但区域不重合（同一容器里多行各有各的玻璃），不动它，另放一层；都没有才新放一层。
 static UIVisualEffectView *DKChatBubblePlaceGlassOnce(DKChatGlassStore *store, UIView *source, UIView *carrier,
-                                                     CGRect frame, CGFloat radius) {
+                                                     CGRect frame, CGFloat radius) API_AVAILABLE(ios(26.0)) {
     CGFloat area = CGRectGetWidth(frame) * CGRectGetHeight(frame);
     for (UIView *sub in carrier.subviews) {
         if ([sub isKindOfClass:DKGlassFlexView.class]) {
@@ -307,33 +307,35 @@ static BOOL DKChatBubbleIsInlineQuoteRow(UIView *view) {
 // 白字看不清）。语音行里的语音视图（AWEIMAudioContentView）由已有的 AudioSync 管，
 // 这里只贴玻璃 + 改文字，不碰语音元素，避免双仓库。
 static void DKChatBubbleQuoteRowSync(UIView *row) {
-    if (!row) return;
-    if (!DKChatBubbleIsInlineQuoteRow(row)) return;
-    BOOL glassOn = DKPrefBool(DKKeyChatBubbleGlass);
-    UIColor *textColor = DKChatBubbleTextColorForSide(row);
-    UIColor *color = textColor ?: (glassOn ? UIColor.blackColor : nil);
-    if (!glassOn && !color) {  // 玻璃关且无指定色：拆掉旧仓库（恢复原生深 pill + 白字）
-        [DKChatGlassStore removeStoreForOwner:row];
-        return;
-    }
-    DKChatGlassStore *store = [DKChatGlassStore storeForOwner:row create:YES];
-    if (!store || store.syncing) return;
-    [store beginWithClear:DKPrefBool(DKKeyChatInputGlassClear) style:row.traitCollection.userInterfaceStyle];
-    if (glassOn) {
-        [store clearBackingOfView:row];
-        [store clearShadowOfView:row];
-        DKChatBubbleClearOpaqueBackings(store, row, 3);
-        CGFloat radius = row.layer.cornerRadius > 0 ? row.layer.cornerRadius : 8.0;
-        if (row.superview) {
-            DKChatBubblePlaceGlassOnce(store, row, row.superview, row.frame, radius);
+    if (@available(iOS 26.0, *)) {
+        if (!row) return;
+        if (!DKChatBubbleIsInlineQuoteRow(row)) return;
+        BOOL glassOn = DKPrefBool(DKKeyChatBubbleGlass);
+        UIColor *textColor = DKChatBubbleTextColorForSide(row);
+        UIColor *color = textColor ?: (glassOn ? UIColor.blackColor : nil);
+        if (!glassOn && !color) {  // 玻璃关且无指定色：拆掉旧仓库（恢复原生深 pill + 白字）
+            [DKChatGlassStore removeStoreForOwner:row];
+            return;
         }
+        DKChatGlassStore *store = [DKChatGlassStore storeForOwner:row create:YES];
+        if (!store || store.syncing) return;
+        [store beginWithClear:DKPrefBool(DKKeyChatInputGlassClear) style:row.traitCollection.userInterfaceStyle];
+        if (glassOn) {
+            [store clearBackingOfView:row];
+            [store clearShadowOfView:row];
+            DKChatBubbleClearOpaqueBackings(store, row, 3);
+            CGFloat radius = row.layer.cornerRadius > 0 ? row.layer.cornerRadius : 8.0;
+            if (row.superview) {
+                DKChatBubblePlaceGlassOnce(store, row, row.superview, row.frame, radius);
+            }
+        }
+        if (color) {
+            NSMutableArray *rowLabels = [NSMutableArray array];
+            DKChatBubbleCollectLabels(row, 3, rowLabels);
+            for (id rowLabel in rowLabels) [store setTextColor:color forLabel:rowLabel];
+        }
+        [store end];
     }
-    if (color) {
-        NSMutableArray *rowLabels = [NSMutableArray array];
-        DKChatBubbleCollectLabels(row, 3, rowLabels);
-        for (id rowLabel in rowLabels) [store setTextColor:color forLabel:rowLabel];
-    }
-    [store end];
 }
 
 // 从气泡容器出发，把兄弟行里的内联引用行交给 DKChatBubbleQuoteRowSync（行自有仓库）。
@@ -636,20 +638,22 @@ static void DKChatBubbleStripOrphanGlass(UIView *cellView) {
 // presenter 视图也不是 UIImageView，所以原来那套“图片气泡”判定永远走不到贴纸；
 // 贴纸玻璃必须直接挂在 Giphy 视图上，只认表情包开关，跟随聊天页 Clear/Regular。
 static void DKChatBubbleSyncGiphy(UIView *giphyView) {
-    if (!giphyView || CGRectIsEmpty(giphyView.bounds)) return;
-    if (!DKChatBubbleIsChatView(giphyView)) return;
-    if (!DKPrefBool(DKKeyChatStickerGlass)) {
-        [DKChatGlassStore removeStoreForOwner:giphyView];
-        return;
+    if (@available(iOS 26.0, *)) {
+        if (!giphyView || CGRectIsEmpty(giphyView.bounds)) return;
+        if (!DKChatBubbleIsChatView(giphyView)) return;
+        if (!DKPrefBool(DKKeyChatStickerGlass)) {
+            [DKChatGlassStore removeStoreForOwner:giphyView];
+            return;
+        }
+        UIView *carrier = giphyView.superview;
+        if (!carrier) return;
+        DKChatGlassStore *store = [DKChatGlassStore storeForOwner:giphyView create:YES];
+        if (!store || store.syncing) return;
+        [store beginWithClear:DKPrefBool(DKKeyChatInputGlassClear) style:giphyView.traitCollection.userInterfaceStyle];
+        CGFloat radius = giphyView.layer.cornerRadius > 0.0 ? giphyView.layer.cornerRadius : 18.0;
+        DKChatBubblePlaceGlassOnce(store, giphyView, carrier, giphyView.frame, radius);
+        [store end];
     }
-    UIView *carrier = giphyView.superview;
-    if (!carrier) return;
-    DKChatGlassStore *store = [DKChatGlassStore storeForOwner:giphyView create:YES];
-    if (!store || store.syncing) return;
-    [store beginWithClear:DKPrefBool(DKKeyChatInputGlassClear) style:giphyView.traitCollection.userInterfaceStyle];
-    CGFloat radius = giphyView.layer.cornerRadius > 0.0 ? giphyView.layer.cornerRadius : 18.0;
-    DKChatBubblePlaceGlassOnce(store, giphyView, carrier, giphyView.frame, radius);
-    [store end];
 }
 
 static void DKChatTimeHideRefreshVisible(void) {
@@ -1221,7 +1225,7 @@ static NSString *DKChatBubbleDiagReport(void) {
     UIView *cardSelf = (UIView *)self;
     // 提示条被点 ✕ 关掉时从父视图摘除：此时不再同步，仓库要清掉玻璃与底色还原，否则一块空玻璃留在聊天顶部。
     if (!cardSelf.superview) {
-        [DKChatGlassStore removeStoreForOwner:cardSelf];
+        if (@available(iOS 26.0, *)) [DKChatGlassStore removeStoreForOwner:cardSelf];
         return;
     }
     gDKChatBubbleDiagCardFireCount++;
@@ -1233,7 +1237,7 @@ static NSString *DKChatBubbleDiagReport(void) {
     %orig;
     UIView *cardSelf = (UIView *)self;
     if (!cardSelf.window) {
-        [DKChatGlassStore removeStoreForOwner:cardSelf];
+        if (@available(iOS 26.0, *)) [DKChatGlassStore removeStoreForOwner:cardSelf];
         return;
     }
     DKChatBubbleCardSync(cardSelf);
@@ -1296,7 +1300,7 @@ static NSString *DKChatBubbleDiagReport(void) {
     %orig;
     UIView *cardSelf = (UIView *)self;
     if (!cardSelf.superview) {
-        [DKChatGlassStore removeStoreForOwner:cardSelf];
+        if (@available(iOS 26.0, *)) [DKChatGlassStore removeStoreForOwner:cardSelf];
         return;
     }
     gDKChatBubbleDiagCardFireCount++;
@@ -1308,7 +1312,7 @@ static NSString *DKChatBubbleDiagReport(void) {
     %orig;
     UIView *cardSelf = (UIView *)self;
     if (!cardSelf.window) {
-        [DKChatGlassStore removeStoreForOwner:cardSelf];
+        if (@available(iOS 26.0, *)) [DKChatGlassStore removeStoreForOwner:cardSelf];
         return;
     }
     DKChatBubbleCardSync(cardSelf);
