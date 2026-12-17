@@ -59,7 +59,12 @@
         [glass layoutIfNeeded];
         checks[@"blur_is_system_effect"] = @([glass.effect isKindOfClass:UIBlurEffect.class]);
         checks[@"capsule_radius"] = @(fabs(glass.layer.cornerRadius - 31) < 0.01);
-        checks[@"highlight_rim"] = @(glass.layer.borderWidth > 0 && glass.layer.borderColor != NULL);
+        BOOL gradientRim = NO;
+        for (CALayer *sub in glass.layer.sublayers) {
+            if ([sub isKindOfClass:CAGradientLayer.class] && [sub.mask isKindOfClass:CAShapeLayer.class] && !sub.hidden
+                && ((CAGradientLayer *)sub).colors.count == 6 && ((CAShapeLayer *)sub.mask).path != NULL) gradientRim = YES;
+        }
+        checks[@"highlight_rim"] = @(gradientRim);
         glass.clearMaterial = YES;
         glass.frame = CGRectMake(20, 300, 180, 40);
         [glass layoutIfNeeded];
