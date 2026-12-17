@@ -64,14 +64,17 @@ typedef NS_ENUM(NSInteger, UITabBarMinimizeBehavior) {
 @interface UIWindowScene (DKiOS17Compat)
 - (id)registerForTraitChanges:(NSArray *)traits
                   withHandler:(void (^)(id traitEnvironment, UITraitCollection *previousCollection))handler API_AVAILABLE(ios(17.0));
+- (void)unregisterForTraitChanges:(id)registration API_AVAILABLE(ios(17.0));
 @end
 @interface UIView (DKiOS17Compat)
 - (id)registerForTraitChanges:(NSArray *)traits
                   withHandler:(void (^)(id traitEnvironment, UITraitCollection *previousCollection))handler API_AVAILABLE(ios(17.0));
+- (void)unregisterForTraitChanges:(id)registration API_AVAILABLE(ios(17.0));
 @end
 @interface UIViewController (DKiOS17Compat)
 - (id)registerForTraitChanges:(NSArray *)traits
                   withHandler:(void (^)(id traitEnvironment, UITraitCollection *previousCollection))handler API_AVAILABLE(ios(17.0));
+- (void)unregisterForTraitChanges:(id)registration API_AVAILABLE(ios(17.0));
 @end
 #endif
 
