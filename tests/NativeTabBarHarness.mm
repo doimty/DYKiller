@@ -121,8 +121,13 @@ static BOOL DKTintIsDark(UIColor *tint) {
     self.checks[[name stringByAppendingString:@"_bar"]] = @(gBar.overrideUserInterfaceStyle == style);
     self.checks[[name stringByAppendingString:@"_platter"]] = @(gPlatter && gPlatter.traitCollection.userInterfaceStyle == style);
     self.checks[[name stringByAppendingString:@"_camera"]] = @(gPlusKey.overrideUserInterfaceStyle == style);
-    self.checks[[name stringByAppendingString:@"_baked_ink"]] = @(gInkStyle == style &&
-        fabs(DKImageInkWhite(gBar.items.firstObject.selectedImage) - (style == UIUserInterfaceStyleDark ? 1 : 0)) < 0.01);
+    BOOL matchingInk = gInkStyle == style && gBar.items.count == 4;
+    for (UITabBarItem *item in gBar.items) {
+        CGFloat white = style == UIUserInterfaceStyleDark ? 1 : 0;
+        matchingInk = matchingInk && fabs(DKImageInkWhite(item.selectedImage) - white) < 0.01
+            && fabs(DKImageInkWhite(item.image) - white) < 0.01;
+    }
+    self.checks[[name stringByAppendingString:@"_baked_ink"]] = @(matchingInk);
 }
 - (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)options {
     self.checks = [NSMutableDictionary dictionary];
@@ -224,22 +229,26 @@ static BOOL DKTintIsDark(UIColor *tint) {
     NSUInteger resolves = gInkResolveCount;
     DKGlassSyncAppearance(self.bar.tabBarButtons, 0, UIUserInterfaceStyleDark);
     self.checks[@"dynamic_same_pointer_reresolves"] = @(sample == gInkHostColor && gInkResolveCount == resolves + 1 && gInkStyle == UIUserInterfaceStyleDark);
-    [self checkAppearance:@"dynamic_dark" style:UIUserInterfaceStyleDark];
-    NSUInteger applies = gInkApplyCount;
-    DKGlassSyncAppearance(self.bar.tabBarButtons, 0, UIUserInterfaceStyleDark);
-    self.checks[@"stable_colour_does_not_rebuild"] = @(gInkApplyCount == applies && gInkResolveCount == resolves + 1);
-    [self setHostColour:[UIColor colorWithWhite:0 alpha:0.1]];
-    DKGlassSyncAppearance(self.bar.tabBarButtons, 0, UIUserInterfaceStyleLight);
-    self.checks[@"transition_fade_keeps_polarity"] = @(gGlassStyle == UIUserInterfaceStyleDark && gInkStyle == UIUserInterfaceStyleDark);
-    [(DKGlassTabBarProxy *)gProxy forwardSelectionAtIndex:2];
-    [(DKGlassTabBarProxy *)gProxy plusKeyDidTap];
-    self.checks[@"host_tab_and_camera_forwarding"] = @(self.controller.lastForwardedIndex == 2 && self.controller.cameraForwarded);
-    // Clear -> Regular must restore UIKit's effect while keeping page traits aligned.
-    [NSUserDefaults.standardUserDefaults setBool:NO forKey:DKKeyGlassTabBarClear];
-    [self setHostColour:UIColor.whiteColor];
-    gGlassStyle = UIUserInterfaceStyleUnspecified;
-    DKGlassUpdate(self.bar);
-    [self afterLayout:^{ [self restoredRegular]; }];
+    // UIKit resolves descendant traitCollection on its next view update. Verify
+    // the effective trait after that update, as in the other material cases.
+    [self afterLayout:^{
+        [self checkAppearance:@"dynamic_dark" style:UIUserInterfaceStyleDark];
+        NSUInteger applies = gInkApplyCount;
+        DKGlassSyncAppearance(self.bar.tabBarButtons, 0, UIUserInterfaceStyleDark);
+        self.checks[@"stable_colour_does_not_rebuild"] = @(gInkApplyCount == applies && gInkResolveCount == resolves + 1);
+        [self setHostColour:[UIColor colorWithWhite:0 alpha:0.1]];
+        DKGlassSyncAppearance(self.bar.tabBarButtons, 0, UIUserInterfaceStyleLight);
+        self.checks[@"transition_fade_keeps_polarity"] = @(gGlassStyle == UIUserInterfaceStyleDark && gInkStyle == UIUserInterfaceStyleDark);
+        [(DKGlassTabBarProxy *)gProxy forwardSelectionAtIndex:2];
+        [(DKGlassTabBarProxy *)gProxy plusKeyDidTap];
+        self.checks[@"host_tab_and_camera_forwarding"] = @(self.controller.lastForwardedIndex == 2 && self.controller.cameraForwarded);
+        // Clear -> Regular must restore UIKit's effect while keeping page traits aligned.
+        [NSUserDefaults.standardUserDefaults setBool:NO forKey:DKKeyGlassTabBarClear];
+        [self setHostColour:UIColor.whiteColor];
+        gGlassStyle = UIUserInterfaceStyleUnspecified;
+        DKGlassUpdate(self.bar);
+        [self afterLayout:^{ [self restoredRegular]; }];
+    }];
 }
 - (void)restoredRegular {
     [self checkAppearance:@"restored_regular" style:UIUserInterfaceStyleDark];
