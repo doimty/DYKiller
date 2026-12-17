@@ -10,7 +10,7 @@ sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
 architecture=$(uname -m)
 xcrun --sdk iphonesimulator clang -arch "$architecture" -isysroot "$sdk" -mios-simulator-version-min=15.0 \
     -fobjc-arc -Werror=unguarded-availability-new -DDK_TEST_LEGACY_GLASS=1 '-DDK_VERSION=@"test"' \
-    -Isrc/Shared -Isrc/Features/Temple -framework UIKit -framework Foundation -framework QuartzCore \
+    -Isrc/Shared -Isrc/Features/Temple -framework UIKit -framework Foundation -framework QuartzCore -framework CoreGraphics \
     tests/CompatibilityHarness.m src/Shared/DKLegacyGlassView.m src/Shared/DKGlassGuard.m \
     src/Features/Temple/DKTempleLoginPay.m src/Features/Temple/DKTempleStatusProbe.m \
     -o "$app_dir/DKCompatibility"
