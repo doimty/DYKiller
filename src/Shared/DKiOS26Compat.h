@@ -39,7 +39,7 @@ API_AVAILABLE(ios(26.0))
 @end
 
 @interface UIView (DKiOS26Compat)
-@property (nonatomic, copy) UICornerConfiguration *cornerConfiguration API_AVAILABLE(ios(26.0));
+@property (nonatomic, copy) UICornerConfiguration *cornerConfiguration;
 @end
 
 API_AVAILABLE(ios(26.0))
@@ -57,6 +57,13 @@ typedef NS_ENUM(NSInteger, UITabBarMinimizeBehavior) {
     UITabBarMinimizeBehaviorOnScrollDown,
     UITabBarMinimizeBehaviorOnScrollUp,
 };
+
+@interface UIButtonConfiguration (DKiOS26Compat)
++ (instancetype)glassButtonConfiguration API_AVAILABLE(ios(26.0));
++ (instancetype)clearGlassButtonConfiguration API_AVAILABLE(ios(26.0));
++ (instancetype)prominentGlassButtonConfiguration API_AVAILABLE(ios(26.0));
++ (instancetype)prominentClearGlassButtonConfiguration API_AVAILABLE(ios(26.0));
+@end
 
 @interface UITabBarController (DKiOS26Compat)
 @property (nonatomic) UITabBarMinimizeBehavior tabBarMinimizeBehavior API_AVAILABLE(ios(26.0));
