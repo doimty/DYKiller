@@ -1,7 +1,7 @@
 //
 //  DKSettingsLock.m
 //  建页收尾与两类锁：
-//  - 玻璃锁：低于 iOS 26 时守卫表里的项灰显、加「 (iOS26+)」、按关显示（偏好已被守卫清掉），运行期不会解除。
+//  - 玻璃锁：按逐项系统能力灰显，保留偏好；iOS 15+ 开放模拟底栏，其他玻璃仍需 iOS 26。
 //  - 联动锁：前置项未生效（「任一」前置项全部未生效）、或阻断条件成立时灰显，只改 isEnable、不动存值，条件解除后照原值显示。
 //    带显示值的阻断项（总开关）成立时，子项另按该值显示。
 //  - 设备锁：仅 iPad 或仅 iPhone 生效的项在其他设备上灰显、加对应后缀，只改 isEnable、不动存值。
@@ -26,7 +26,7 @@ static NSString *const kDKPadTitleSuffix = @" (iPad)";
 static NSString *const kDKPhoneTitleSuffix = @" (iPhone)";
 
 static BOOL DKKeyGlassLocked(NSString *key) {
-    return !DKGlassOSAvailable() && DKGlassIsGatedKey(key);
+    return !DKGlassKeyAvailable(key);
 }
 
 static BOOL DKKeyPadLocked(NSString *key) {

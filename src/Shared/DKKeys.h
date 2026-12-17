@@ -13,6 +13,17 @@
 #error DK_VERSION must be injected by Makefile from control Version.
 #endif
 
+#pragma mark - DTempleSu 兼容与状态
+
+static NSString *const DKKeyTempleAccount = @"DYKillerTempleAccount";
+static NSString *const DKKeyTempleGroupon = @"DYKillerTempleGroupon";
+static NSString *const DKKeyTemplePay = @"DYKillerTemplePay";
+static NSString *const DKKeyTempleIdentity = @"DYKillerTempleIdentityEnabled";
+static NSString *const DKKeyTempleCryptid = @"DYKillerTempleCryptidEnabled";
+static NSString *const DKKeyTempleEnvironment = @"DYKillerTempleEnvironmentEnabled";
+static NSString *const DKKeyTempleDiagnostics = @"DYKillerTempleDiagnostics";
+static NSString *const DKKeyTempleAbout = @"DYKillerTempleAbout";
+
 #pragma mark - 功能组：视频全屏
 
 // 首页、朋友页、好友聊天页、搜索页、其他用户作品页统一由这一个开关控制。

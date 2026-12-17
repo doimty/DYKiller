@@ -1,6 +1,16 @@
 # DYKiller
 
-> DY测试版本 41.2.0
+> 原 README 测试版本：抖音 41.2.0。本分支版本 0.7.15；抖音 41.3.0 / iOS 26.7.3 与 iOS 15.1.1 真机验证待完成。
+
+## DTempleSu 合并与 iOS 15
+
+基于 doimty/DYKiller main `5782da6` 开发，移植 [TempleLab/DTempleSu](https://github.com/TempleLab/DTempleSu)（[fork](https://github.com/doimty/DTempleSu)，`d550fe26`，MIT）的账号/团购/支付能力检测、自签兼容模块和礼盒彩蛋。入口在 **DYKiller → DTempleSu**；兼容开关默认关闭、需重启，能力检测不代表下单或支付成功。设置接入现有 DYKiller 框架，不重复 hook 设置页。
+
+包与 deployment target 保持 **iOS 14.0+**，含 arm64/arm64e，继续提供 rootful、rootless、RootHide 三包及独立 dylib。实际最低系统还受抖音本体与注入环境限制；没有已证实的最低抖音版本。
+
+**iOS 15–18 可启用模拟玻璃底栏**：系统毛玻璃 + 高光描边 + 圆角胶囊，沿用自定义底栏图标、文字、角标、拍摄键及尺寸设置。iOS 26 仍用 UIGlassEffect 系统液态玻璃；动态收缩与其他页面玻璃仍需 iOS 26。模拟版没有系统光学折射。
+
+完整功能取舍、冲突、ABI 与兼容范围、机制证据和未验证项见 [合并审计](MERGE-DTEMPLE-SU.md)。CI 构建与模拟器验证不等于真实抖音或 iOS 15 真机验证。
 
 
 
@@ -15,6 +25,8 @@
 - @VexCove
 
 ### 参考项目
+
+- [TempleLab/DTempleSu](https://github.com/TempleLab/DTempleSu)：状态检测、自签/团购兼容与彩蛋（Copyright (c) 2026 TempleLab；[完整 MIT 许可](legal/DTempleSu-MIT.txt)）。
 
 - [github.com/Wtrwx/DYYY](https://github.com/Wtrwx/DYYY)
 - [github.com/huami1314/DYYY](https://github.com/huami1314/DYYY)

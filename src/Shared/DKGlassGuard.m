@@ -24,6 +24,7 @@ static NSSet<NSString *> *DKGlassGatedKeySet(void) {
                DKKeyChatInputGlass,
                DKKeyChatInputGlassClear,
                DKKeyChatBubbleGlass,
+               DKKeyChatStickerGlass,
                DKKeyChatTopCustomPage,
                DKKeyChatTopBlur,
                DKKeyChatTopCenter,
@@ -62,30 +63,37 @@ BOOL DKGlassOSAvailable(void) {
     static BOOL available;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
+#if defined(DK_TEST_LEGACY_GLASS)
+        available = NO; // simulator regression harness exercises the iOS 15 policy on a current runtime
+#else
         if (@available(iOS 26.0, *)) {
-            available = YES;
+            available = NSClassFromString(@"UIGlassEffect") != Nil;
         } else {
             available = NO;
         }
+#endif
     });
     return available;
+}
+
+BOOL DKGlassTabBarOSAvailable(void) {
+    if (@available(iOS 15.0, *)) return YES;
+    return NO;
+}
+
+BOOL DKGlassKeyAvailable(NSString *key) {
+    if (!DKGlassIsGatedKey(key) || DKGlassOSAvailable()) return YES;
+    if (!DKGlassTabBarOSAvailable()) return NO;
+    // 只开放已经有模拟实现的底栏项，不能连带放开依赖 UIGlassEffect 的其他模块。
+    return [@[
+        DKKeyGlassTabBar, DKKeyGlassTabBarClear,
+        DKKeyGlassTabBarCapsuleHeight, DKKeyGlassTabBarCapsuleLength, DKKeyGlassTabBarPlusSize,
+        DKKeySettingsPageGlass,
+    ] containsObject:key];
 }
 
 BOOL DKGlassIsGatedKey(NSString *key) {
     return key.length && [DKGlassGatedKeySet() containsObject:key];
 }
 
-// 低系统清掉旧版留下的开值，设置项显示为关；升到 iOS 26 后按默认关。
-static void DKGlassResetPrefsIfUnsupported(void) {
-    if (DKGlassOSAvailable()) return;
-    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    for (NSString *key in DKGlassGatedKeySet()) {
-        [defaults removeObjectForKey:key];
-    }
-    [defaults synchronize];
-}
-
-__attribute__((constructor))
-static void DKGlassGuardCtor(void) {
-    DKGlassResetPrefsIfUnsupported();
-}
+// 不再删除低系统不支持的偏好；读取与设置锁统一降级，跨系统恢复备份不会损失原值。

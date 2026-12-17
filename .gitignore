@@ -8,3 +8,6 @@ AGENTS.md
 TODO.md
 .claude
 .archify
+
+/compatibility-evidence/
+__pycache__/

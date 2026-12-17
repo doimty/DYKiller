@@ -15,12 +15,16 @@ on:
   push:
     branches:
       - main
+      - feat/merge-dtemplesu
     paths:
       - 'src/**'
       - 'Makefile'
       - 'control'
       - 'DYKiller.plist'
       - '.github/**'
+      - 'tests/**'
+      - 'legal/**'
+      - 'layout/**'
   workflow_dispatch:
 
 permissions:
@@ -65,6 +69,9 @@ jobs:
       - name: Setup DYKiller Theos toolchain
         run: bash .github/scripts/setup-theos.sh
 
+      - name: Check legacy glass and identity runtime contracts
+        run: bash .github/scripts/check-compatibility.sh
+
       - name: Build DYKiller release assets
         run: bash .github/scripts/build-packages.sh
 
@@ -78,6 +85,16 @@ jobs:
           path: |
             packages/*.deb
             packages/*.dylib
+            packages/*.json
+            packages/*.txt
+
+      - name: Upload compatibility evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compatibility-${{ github.run_id }}
+          path: compatibility-evidence/
+          if-no-files-found: ignore
 # Retrigger only: run 41869683705 was cancelled before it started (queued ~15 min, zero steps); this comment change re-triggers the build. No behavior change.
 # Retrigger only: run 41873456858 was cancelled before it started (queued ~15 min, zero steps); this comment change re-triggers the build. No behavior change.
 # Retrigger only: run 41877199755 was cancelled before it started (queued ~22 min, zero steps); this comment change re-triggers the build. No behavior change.

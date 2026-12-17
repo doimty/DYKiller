@@ -32,3 +32,4 @@ if [[ "${deb_count}" != "3" || "${dylib_count}" != "1" ]]; then
 fi
 
 printf 'Verified asset: %s\n' "${expected_assets[@]}"
+python3 .github/scripts/inspect-packages.py

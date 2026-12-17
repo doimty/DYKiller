@@ -30,6 +30,7 @@
 #import "DouyinHeaders.h"
 #import "DKAdjustRange.h"
 #import "DKGlassGuard.h"
+#import "DKLegacyGlassView.h"
 #import "DKImageOpaque.h"
 #import "DKKeys.h"
 #import "DKSettings.h"
@@ -88,6 +89,13 @@ static const CGFloat kDKTabButtonFallbackPad = 4.0;
 
 static UITabBar *gBar = nil;
 static id gProxy = nil;
+// Legacy rendering shares items, icons, badge values and click forwarding with the native path.
+static DKLegacyGlassView *gLegacyCapsule;
+static NSMutableArray<UIButton *> *gLegacyButtons;
+static NSMutableArray<UILabel *> *gLegacyBadges;
+static UIView *gLegacySelection;
+static void DKGlassLegacyUpdate(AWENormalModeTabBar *bar);
+static void DKGlassLegacySyncContent(void);
 // 动态收缩开启时持有 gBar：系统的收缩形变只对控制器管理的 UITabBar 生效。关闭时为 nil。
 // 控制器不进抖音的控制器层级，只把 view 挂进抖音底栏，几何改写到 view 上。
 static UITabBarController *gBarHost = nil;
@@ -128,6 +136,7 @@ UITabBar *DKGlassTabBarCurrent(void) {
 }
 
 static UIView *DKGlassHostView(void) {
+    if (gLegacyCapsule) return gLegacyCapsule;
     return gBarHost ? gBarHost.view : gBar;
 }
 
@@ -179,7 +188,7 @@ static UITabBarController *DKGlassControllerForView(UIView *view) {
 #pragma mark - 开关
 
 static BOOL DKGlassTabBarEnabled(void) {
-    return DKGlassOSAvailable() && DKPrefBool(DKKeyGlassTabBar);
+    return DKGlassTabBarOSAvailable() && DKPrefBool(DKKeyGlassTabBar);
 }
 
 BOOL DKGlassTabBarActive(void) {
@@ -187,7 +196,7 @@ BOOL DKGlassTabBarActive(void) {
 }
 
 static BOOL DKGlassTabBarUsesClear(void) {
-    return DKGlassOSAvailable() && DKPrefBool(DKKeyGlassTabBarClear);
+    return DKGlassTabBarOSAvailable() && DKPrefBool(DKKeyGlassTabBarClear);
 }
 
 // 尺寸设置的生效比例。扩展范围下限为 0，而缩放为 0 的变换不可逆，按 1% 计。
@@ -289,6 +298,7 @@ static void DKGlassApplyPlatterGlass(UIView *platter, UIUserInterfaceStyle style
 }
 
 NSString *DKGlassPlatterGlassStatus(void) {
+    if (gLegacyCapsule) return @"iOS 15+ 模拟：UIBlurEffect + 高光描边 + 圆角胶囊；无系统触摸折射";
     UIView *platter = gPlatter;
     if (!platter) return @"未尝试（platter 尚未建立）";
     if (gPlatterGlassProbed && !gPlatterGlassSupported) return @"属性不存在，已放弃——保持系统默认磨砂";
@@ -669,9 +679,15 @@ static void DKGlassSyncPlusIcon(UIView *button) {
 
 @interface DKGlassTabBarProxy : NSObject <UITabBarDelegate, UITabBarControllerDelegate>
 - (void)plusKeyDidTap;
+- (void)legacyItemDidTap:(UIButton *)sender;
+- (void)forwardSelectionAtIndex:(NSUInteger)index;
 @end
 
 @implementation DKGlassTabBarProxy
+
+- (void)legacyItemDidTap:(UIButton *)sender {
+    [self forwardSelectionAtIndex:(NSUInteger)sender.tag];
+}
 
 // 拍摄不是页面，走抖音自己的拍摄回调，传它自己的按钮。
 - (void)plusKeyDidTap {
@@ -756,6 +772,7 @@ static void DKGlassSyncBadges(void) {
     }
     gCollapseDot.backgroundColor = [UIColor.systemRedColor resolvedColorWithTraitCollection:gBar.traitCollection];
     gCollapseDot.hidden = !unread || DKPrefBool(DKKeyGlassTabBarCollapseHideDot);
+    DKGlassLegacySyncContent();
 }
 
 #pragma mark - 内容镜像
@@ -881,7 +898,9 @@ static void DKGlassScheduleMirror(void) {
         NSArray *buttons = DKGlassValue(bar, @"tabBarButtons");
         DKGlassApplyInk(DKGlassInkStyleFor(buttons, (NSInteger)controller.selectedIndex,
                                            gGlassStyle));
-        if (DKGlassSyncItems(controller, buttons)) [bar setNeedsLayout];
+        BOOL rebuilt = DKGlassSyncItems(controller, buttons);
+        if (gLegacyCapsule) DKGlassLegacySyncContent();
+        if (rebuilt) [bar setNeedsLayout];
     });
 }
 
@@ -1275,6 +1294,10 @@ static void DKGlassTeardown(AWENormalModeTabBar *douyinBar, NSArray *buttons) {
     DKTabBarCollapseDetach();
     [DKGlassHostView() removeFromSuperview];
     [gPlusKey removeFromSuperview];
+    gLegacyCapsule = nil;
+    gLegacyButtons = nil;
+    gLegacyBadges = nil;
+    gLegacySelection = nil;
     gBarHost.delegate = nil;
     gBarHost = nil;
     gHostSide = DKTabBarCollapseSideOff;
@@ -1306,6 +1329,145 @@ static void DKGlassTeardown(AWENormalModeTabBar *douyinBar, NSArray *buttons) {
     DKGlassPadElementsLayout(douyinBar, CGRectNull);
 }
 
+#pragma mark - iOS 15–18 模拟底栏
+
+static void DKGlassLegacySyncContent(void) {
+    if (!gLegacyCapsule) return;
+    NSUInteger count = gBar.items.count;
+    if (count != gLegacyButtons.count) {
+        for (UIView *button in gLegacyButtons) [button removeFromSuperview];
+        gLegacyButtons = [NSMutableArray array];
+        gLegacyBadges = [NSMutableArray array];
+        for (NSUInteger i = 0; i < count; i++) {
+            UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+            button.tag = (NSInteger)i;
+            button.imageView.contentMode = UIViewContentModeScaleAspectFit;
+            [button addTarget:gProxy action:@selector(legacyItemDidTap:) forControlEvents:UIControlEventTouchUpInside];
+            [gLegacyCapsule.contentView addSubview:button];
+            [gLegacyButtons addObject:button];
+            UILabel *badge = [[UILabel alloc] init];
+            badge.font = [UIFont systemFontOfSize:10 weight:UIFontWeightSemibold];
+            badge.textAlignment = NSTextAlignmentCenter;
+            badge.textColor = UIColor.whiteColor;
+            badge.backgroundColor = UIColor.systemRedColor;
+            badge.clipsToBounds = YES;
+            badge.userInteractionEnabled = NO;
+            [button addSubview:badge];
+            [gLegacyBadges addObject:badge];
+        }
+    }
+    CGFloat height = CGRectGetHeight(gLegacyCapsule.bounds);
+    CGFloat width = count ? CGRectGetWidth(gLegacyCapsule.bounds) / count : 0;
+    for (NSUInteger i = 0; i < count; i++) {
+        UITabBarItem *item = gBar.items[i];
+        UIButton *button = gLegacyButtons[i];
+        button.frame = CGRectMake(i * width, 0, width, height);
+        BOOL selected = item == gBar.selectedItem;
+        [button setImage:selected ? item.selectedImage : item.image forState:UIControlStateNormal];
+        CGFloat scale = DKGlassSizeFactor(DKKeyGlassTabBarCapsuleHeight);
+        UIImage *image = selected ? item.selectedImage : item.image;
+        if (image) {
+            CGSize target = CGSizeMake(image.size.width * scale, image.size.height * scale);
+            CGFloat fit = MIN(1.0, MIN(MAX(1, width - 8) / MAX(1, target.width), MAX(1, height - 12) / MAX(1, target.height)));
+            target = CGSizeMake(MAX(1, target.width * fit), MAX(1, target.height * fit));
+            if (!CGSizeEqualToSize(target, image.size)) {
+                UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:target];
+                image = [renderer imageWithActions:^(__unused UIGraphicsImageRendererContext *ctx) {
+                    [image drawInRect:(CGRect){CGPointZero, target}];
+                }];
+                [button setImage:image forState:UIControlStateNormal];
+            }
+        }
+        button.contentEdgeInsets = UIEdgeInsetsMake(6, 4, 6, 4);
+        button.accessibilityLabel = item.accessibilityLabel;
+        button.accessibilityTraits = UIAccessibilityTraitButton | (selected ? UIAccessibilityTraitSelected : 0);
+        UILabel *badge = gLegacyBadges[i];
+        badge.hidden = item.badgeValue == nil;
+        badge.text = item.badgeValue;
+        CGFloat side = item.badgeValue.length ? 16 : 8;
+        CGFloat badgeWidth = item.badgeValue.length ? MAX(16, MIN(36, [badge sizeThatFits:CGSizeMake(36, 16)].width + 6)) : 8;
+        badge.frame = CGRectMake(MIN(width - badgeWidth - 2, width / 2 + 10), MAX(2, height / 2 - 22), badgeWidth, side);
+        badge.layer.cornerRadius = side / 2;
+        if (selected) {
+            gLegacySelection.frame = CGRectInset(button.frame, 4, 4);
+            gLegacySelection.layer.cornerRadius = CGRectGetHeight(gLegacySelection.bounds) / 2;
+        }
+    }
+    gLegacySelection.backgroundColor = [UIColor colorWithWhite:gInkStyle == UIUserInterfaceStyleDark ? 1 : 0 alpha:0.12];
+}
+
+static void DKGlassLegacyUpdate(AWENormalModeTabBar *bar) {
+    NSArray *buttons = DKGlassValue(bar, @"tabBarButtons");
+    if (![buttons isKindOfClass:NSArray.class]) return;
+    if (gDouyinBar && gDouyinBar != bar && gBar) DKGlassTeardown(gDouyinBar, DKGlassValue(gDouyinBar, @"tabBarButtons"));
+    gDouyinBar = bar;
+    if (!DKGlassTabBarEnabled()) {
+        if (gBar) DKGlassTeardown(bar, buttons);
+        return;
+    }
+    UITabBarController *controller = DKGlassControllerForView(bar);
+    // 没有转发回调就保留原生按钮，不创建无法操作的模拟底栏。
+    if (![controller respondsToSelector:NSSelectorFromString(kDKTabClickSelector)]) {
+        if (gBar) DKGlassTeardown(bar, buttons);
+        return;
+    }
+    if (!gBar) {
+        gProxy = [[DKGlassTabBarProxy alloc] init];
+        gBar = [[UITabBar alloc] initWithFrame:CGRectZero]; // only a shared item/selection model
+        gLegacyCapsule = [[DKLegacyGlassView alloc] initWithFrame:CGRectZero];
+        gLegacySelection = [[UIView alloc] init];
+        gLegacySelection.userInteractionEnabled = NO;
+        [gLegacyCapsule.contentView addSubview:gLegacySelection];
+        DKLegacyGlassView *plus = [[DKLegacyGlassView alloc] initWithFrame:CGRectZero];
+        gPlusKey = plus;
+        gPlusAccent = [[UIImageView alloc] init];
+        gPlusAccent.contentMode = UIViewContentModeScaleAspectFit;
+        gPlusIcon = [[UIImageView alloc] init];
+        gPlusIcon.contentMode = UIViewContentModeScaleAspectFit;
+        gPlusHit = [UIButton buttonWithType:UIButtonTypeCustom];
+        gPlusHit.accessibilityLabel = @"拍摄";
+        [gPlusHit addTarget:gProxy action:@selector(plusKeyDidTap) forControlEvents:UIControlEventTouchUpInside];
+        [plus.contentView addSubview:gPlusAccent];
+        [plus.contentView addSubview:gPlusIcon];
+        [plus.contentView addSubview:gPlusHit];
+    }
+    UIUserInterfaceStyle style = bar.window.windowScene.traitCollection.userInterfaceStyle;
+    if (style == UIUserInterfaceStyleUnspecified) style = bar.traitCollection.userInterfaceStyle;
+    gGlassStyle = style;
+    DKGlassApplyInk(DKGlassInkStyleFor(buttons, (NSInteger)controller.selectedIndex, style));
+    DKGlassSyncItems(controller, buttons);
+    if (!gBar.items.count) { DKGlassTeardown(bar, buttons); return; }
+    if (gLegacyCapsule.superview != bar) [bar addSubview:gLegacyCapsule];
+    if (gPlusKey.superview != bar) [bar addSubview:gPlusKey];
+    [bar bringSubviewToFront:gLegacyCapsule];
+    [bar bringSubviewToFront:gPlusKey];
+    BOOL hasPlus = gPlusButton && [controller respondsToSelector:NSSelectorFromString(kDKPlusClickSelector)];
+    CGFloat height = MIN(62, CGRectGetHeight(bar.bounds));
+    if (height <= 0 || CGRectGetWidth(bar.bounds) <= 0) return;
+    CGFloat capsuleHeight = height * DKGlassSizeFactor(DKKeyGlassTabBarCapsuleHeight);
+    CGFloat diameter = height * DKGlassSizeFactor(DKKeyGlassTabBarPlusSize);
+    CGFloat available = MAX(1, CGRectGetWidth(bar.bounds) - 32);
+    CGFloat gap = hasPlus ? 12 : 0;
+    CGFloat plusWidth = hasPlus ? diameter : 0;
+    CGFloat natural = (12 + 80 * gBar.items.count) * DKGlassSizeFactor(DKKeyGlassTabBarCapsuleHeight);
+    CGFloat width = MIN(natural * DKGlassSizeFactor(DKKeyGlassTabBarCapsuleLength), MAX(1, available - gap - plusWidth));
+    CGFloat left = (CGRectGetWidth(bar.bounds) - width - gap - plusWidth) / 2;
+    CGFloat bottom = MIN(CGRectGetHeight(bar.bounds), MAX(height, CGRectGetHeight(bar.bounds) - bar.safeAreaInsets.bottom));
+    gLegacyCapsule.frame = CGRectMake(left, MAX(0, bottom - capsuleHeight), width, capsuleHeight);
+    gPlusKey.hidden = !hasPlus;
+    gPlusKey.frame = CGRectMake(left + width + gap, MAX(0, bottom - diameter), diameter, diameter);
+    gLegacyCapsule.overrideUserInterfaceStyle = style;
+    gPlusKey.overrideUserInterfaceStyle = style;
+    gLegacyCapsule.clearMaterial = DKGlassTabBarUsesClear();
+    ((DKLegacyGlassView *)gPlusKey).clearMaterial = DKGlassTabBarUsesClear();
+    CGFloat inset = DKGlassPlusIconInset();
+    gPlusIcon.frame = gPlusAccent.frame = CGRectInset(gPlusKey.bounds, inset, inset);
+    gPlusHit.frame = gPlusKey.bounds;
+    DKGlassSyncPlusIcon(gPlusButton);
+    DKGlassLegacySyncContent();
+    DKGlassSetDouyinContentVisible(bar, buttons, NO);
+}
+
 // 不写 UITabBar 的 delegate / items：控制器管理的底栏写入会抛异常。
 static void DKGlassMakeBar(DKTabBarCollapseSide side, CGRect frame) API_AVAILABLE(ios(26.0)) {
     gHostSide = side;
@@ -1326,8 +1488,7 @@ static void DKGlassMakeBar(DKTabBarCollapseSide side, CGRect frame) API_AVAILABL
     gCollapseDot.hidden = YES;
 }
 
-// 整个功能只在 iOS 26 及以上成立——低版本没有 UIGlassEffect，装上去只是一条没有玻璃的
-// UITabBar 盖住抖音底栏，比原生还差。故在此一处挡住，各 helper 用 API_AVAILABLE 标注。
+// 系统液态渲染只在 iOS 26+ 执行；iOS 15–18 进入独立的 DKGlassLegacyUpdate。
 static void DKGlassUpdate(AWENormalModeTabBar *douyinBar) API_AVAILABLE(ios(26.0)) {
     // 抖音换过底栏实例时，先把旧那条的内容还原——玻璃底栏只会跟着新实例走，
     // 旧实例的按钮若停在 opacity=0，它再次出现时就是一条空底栏。
@@ -1388,6 +1549,7 @@ void DKGlassTabBarRefresh(void) {
     AWENormalModeTabBar *bar = gDouyinBar;
     if (!bar) return;
     if (@available(iOS 26.0, *)) DKGlassUpdate(bar);
+    else if (@available(iOS 15.0, *)) DKGlassLegacyUpdate(bar);
 }
 
 #pragma mark - 动态收缩
@@ -1446,6 +1608,7 @@ UIView *DKGlassTabBarCollapsedHitView(void) {
 - (void)layoutSubviews {
     %orig;
     if (@available(iOS 26.0, *)) DKGlassUpdate(self);
+    else if (@available(iOS 15.0, *)) DKGlassLegacyUpdate(self);
 }
 
 %end
@@ -1523,11 +1686,14 @@ UIView *DKGlassTabBarCollapsedHitView(void) {
                 // 复位它，让拍摄圆键的 effect 也跟着重建。
                 gGlassStyle = UIUserInterfaceStyleUnspecified;
                 DKGlassUpdate(bar);
+            } else if (@available(iOS 15.0, *)) {
+                if (bar) DKGlassLegacyUpdate(bar);
             }
         });
         return DKSettingsWithInfo(item,
             @"悬浮底栏、清屏按钮与长按倍速提示共用此材质；清屏按钮按原生分组悬浮，长视频的后退、暂停与前进共用胶囊。"
-            @"模糊玻璃使用系统 Regular；清透玻璃显示更多背后视频细节。");
+            @"iOS 26 使用系统液态玻璃；iOS 15–18 底栏使用系统毛玻璃、高光描边与圆角胶囊模拟。"
+            @"模拟版支持自定义图标、文字、角标与尺寸，不含系统折射和动态收缩；清屏按钮与倍速提示仍需 iOS 26。");
     });
 
     DKSettingsRegister(DKKeyGlassTabBarCollapseHideDot, ^AWESettingItemModel *{
@@ -1536,7 +1702,7 @@ UIView *DKGlassTabBarCollapsedHitView(void) {
         return DKSettingsOnChange(item, ^{ DKGlassSyncBadges(); });
     });
 
-    if (DKGlassOSAvailable()) {
+    if (DKGlassTabBarOSAvailable()) {
         %init(DKGlassTabBarHooks);
     }
 }

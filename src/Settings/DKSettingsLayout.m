@@ -370,9 +370,10 @@ static NSArray<DKSettingsSection *> *DKBuildMain(void) {
         ]),
     ]);
 
-    DKSettingsPage *glass = [[DKSettingsPage alloc] initWithTitle:@"液态玻璃 (iOS26+)"
+    DKSettingsPage *glass = [[DKSettingsPage alloc] initWithTitle:@"玻璃效果"
                                                              icon:@"ic_rectangleonrectangleup_outlined_20"
                                                        identifier:DKKeySettingsPageGlass
+                                                             note:@"iOS 26 使用系统液态玻璃；iOS 15–18 的悬浮底栏使用毛玻璃、高光描边与胶囊模拟。带 iOS26+ 标记的区域尚未适配低系统。"
                                                          sections:@[
         DKSection(@"顶栏", @[
             DKRow(DKKeyTopBarGlass, @"ic_module_outlined_20"),
@@ -576,8 +577,24 @@ static NSArray<DKSettingsSection *> *DKBuildMain(void) {
                                                                icon:@"ic_personcircleclean_outlined_20"
                                                              action:DKSettingsLinkAuthor];
 
+    DKSettingsPage *temple = DKPage(@"DTempleSu", @"ic_usershield_outlined_20", @[
+        DKSectionWithFooter(@"状态检测", @"只读取客户端状态；能力类存在不等于业务可用或付费权益已解锁。", @[
+            DKRow(DKKeyTempleAccount, @"ic_personcircleclean_outlined_20"),
+            DKRow(DKKeyTempleGroupon, @"ic_docstamp_outlined_20"),
+            DKRow(DKKeyTemplePay, @"ic_rmbcircle_outlined_20"),
+        ]),
+        DKSectionWithFooter(@"自签与团购兼容", @"默认全部关闭，修改后需完全退出抖音再启动。实验功能尚未在抖音 41.3.0 真机验证；旧 DTempleSu 偏好不会自动启用这些功能。", @[
+            DKRow(DKKeyTempleIdentity, @"ic_gearsimplify_outlined_20"),
+            DKRow(DKKeyTempleCryptid, @"ic_gearsimplify_outlined_20"),
+            DKRow(DKKeyTempleEnvironment, @"ic_docstamp_outlined_20"),
+        ]),
+        DKSection(@"来源与诊断", @[
+            DKRow(DKKeyTempleDiagnostics, @"ic_videosearch_outlined_20"),
+            DKRow(DKKeyTempleAbout, @"ic_docuser_outlined_20"),
+        ]),
+    ]);
     return @[
-        DKSection(@"功能", @[ interface, appearance, glass, enhance, media, filter ]),
+        DKSection(@"功能", @[ interface, appearance, glass, enhance, media, filter, temple ]),
         [[DKSettingsSection alloc] initWithHeader:@"DYKiller" footer:kDKDisclaimer
                                              rows:@[ tools, backup, author ]],
     ];

@@ -15,7 +15,9 @@
     UIView *source = self.flexSourceView;
     // 源已销毁或已离开层级时退回默认，避免把触摸判给一个不在屏上的视图。
     if (source && source.window) return source;
-    return [super _flexInteractionGestureView];
+    // iOS 15 的 UIVisualEffectView 没有该私有方法，不能向 super 盲发消息。
+    if ([UIVisualEffectView instancesRespondToSelector:_cmd]) return [super _flexInteractionGestureView];
+    return nil;
 }
 
 @end
