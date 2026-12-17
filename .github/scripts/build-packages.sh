@@ -5,6 +5,8 @@ set -euo pipefail
 rm -rf packages
 mkdir -p packages
 
-make package-rootful FINALPACKAGE=1
-make package-rootless FINALPACKAGE=1
-make package-roothide FINALPACKAGE=1
+# Keep compiling independent files after a failure so one run reports every
+# availability issue; a failed make still stops packaging and artifact upload.
+make -k package-rootful FINALPACKAGE=1
+make -k package-rootless FINALPACKAGE=1
+make -k package-roothide FINALPACKAGE=1

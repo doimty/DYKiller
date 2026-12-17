@@ -385,14 +385,19 @@ static void DKNotiDetachCard(AWEInnerNotificationContainerView *container) {
 #pragma mark - 回复键
 
 static BOOL DKNotiActionHasGlass(UIButton *button) {
-    return button.configuration && objc_getAssociatedObject(button, &kActionClearKey);
+    if (@available(iOS 15.0, *)) {
+        return button.configuration && objc_getAssociatedObject(button, &kActionClearKey);
+    }
+    return NO;
 }
 
 static void DKNotiRememberAction(UIButton *button) {
     if (!button || DKNotiActionHasGlass(button)) return;
-    if (button.configuration && !objc_getAssociatedObject(button, &kActionConfigKey)) {
-        objc_setAssociatedObject(button, &kActionConfigKey,
-                                 button.configuration, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (@available(iOS 15.0, *)) {
+        if (button.configuration && !objc_getAssociatedObject(button, &kActionConfigKey)) {
+            objc_setAssociatedObject(button, &kActionConfigKey,
+                                     button.configuration, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
     }
     if (button.backgroundColor) {
         objc_setAssociatedObject(button, &kActionColorKey,
@@ -433,7 +438,7 @@ static UIButtonConfiguration *DKNotiMakeActionConfig(BOOL clear) API_AVAILABLE(i
     return config;
 }
 
-static void DKNotiWriteActionTitle(UIButton *button, UIButtonConfiguration *config) {
+static void DKNotiWriteActionTitle(UIButton *button, UIButtonConfiguration *config) API_AVAILABLE(ios(15.0)) {
     NSAttributedString *attributed = objc_getAssociatedObject(button, &kActionAttrTitleKey);
     NSString *title = objc_getAssociatedObject(button, &kActionTitleKey);
     UIColor *foreground = objc_getAssociatedObject(button, &kActionForegroundKey);
@@ -447,8 +452,8 @@ static void DKNotiWriteActionTitle(UIButton *button, UIButtonConfiguration *conf
 
 static void DKNotiRestoreAction(UIButton *button) {
     if (!button || !objc_getAssociatedObject(button, &kActionForegroundKey)) return;
-    UIButtonConfiguration *original = objc_getAssociatedObject(button, &kActionConfigKey);
-    button.configuration = original;
+    id original = objc_getAssociatedObject(button, &kActionConfigKey);
+    if (@available(iOS 15.0, *)) button.configuration = original;
     UIColor *color = objc_getAssociatedObject(button, &kActionColorKey);
     if (color) button.backgroundColor = color;
     if (!original) {
