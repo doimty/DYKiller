@@ -313,14 +313,17 @@ static BOOL DKTintIsDark(UIColor *tint) {
     CGColorSpaceRelease(space);
     const uint8_t *bytes = (const uint8_t *)pixels.bytes;
     auto linear = [](double value) { return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4); };
+    // PNG reloads have scale=1; derive pixel density from the captured window.
+    CGFloat scaleX = width / CGRectGetWidth(self.window.bounds);
+    CGFloat scaleY = height / CGRectGetHeight(self.window.bounds);
     double minimum = 100;
     NSMutableArray *samples = [NSMutableArray array];
     for (NSUInteger i = 0; i < gLegacyButtons.count; i++) {
         UIButton *button = gLegacyButtons[i];
         // Beside the artwork, inside the capsule/selection, away from the rim.
         CGPoint point = [button convertPoint:CGPointMake(CGRectGetWidth(button.bounds) - 8, CGRectGetMidY(button.bounds)) toView:self.window];
-        size_t x = MIN(width - 1, (size_t)MAX(0, point.x * image.scale));
-        size_t y = MIN(height - 1, (size_t)MAX(0, point.y * image.scale));
+        size_t x = MIN(width - 1, (size_t)MAX(0, point.x * scaleX));
+        size_t y = MIN(height - 1, (size_t)MAX(0, point.y * scaleY));
         const uint8_t *pixel = bytes + (y * width + x) * 4;
         double r = pixel[0] / 255.0, g = pixel[1] / 255.0, b = pixel[2] / 255.0;
         BOOL selected = gBar.items[i] == gBar.selectedItem;
