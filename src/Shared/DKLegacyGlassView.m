@@ -59,9 +59,11 @@
         ? (_clearMaterial ? UIBlurEffectStyleSystemUltraThinMaterialDark : UIBlurEffectStyleSystemMaterialDark)
         : (_clearMaterial ? UIBlurEffectStyleSystemUltraThinMaterialLight : UIBlurEffectStyleSystemMaterialLight);
     self.effect = reduced ? nil : [UIBlurEffect effectWithStyle:blur];
+    // Ultra-thin material lets bright video frames through more strongly. Give
+    // its dark variant extra tint so secondary white tab labels stay readable.
     self.contentView.backgroundColor = reduced
         ? (dark ? [UIColor colorWithWhite:0.12 alpha:1.0] : [UIColor colorWithWhite:0.94 alpha:1.0])
-        : [UIColor colorWithWhite:dark ? 0.0 : 1.0 alpha:dark ? (_clearMaterial ? 0.34 : 0.42) : (_clearMaterial ? 0.06 : 0.14)];
+        : [UIColor colorWithWhite:dark ? 0.0 : 1.0 alpha:dark ? (_clearMaterial ? 0.66 : 0.42) : (_clearMaterial ? 0.06 : 0.14)];
     self.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:dark ? 0.30 : 0.60].CGColor;
 }
 
