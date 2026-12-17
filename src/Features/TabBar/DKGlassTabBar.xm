@@ -96,6 +96,7 @@ static NSMutableArray<UILabel *> *gLegacyBadges;
 static UIView *gLegacySelection;
 static void DKGlassLegacyUpdate(AWENormalModeTabBar *bar);
 static void DKGlassLegacySyncContent(void);
+static void DKGlassSyncAppearance(NSArray *buttons, NSInteger selectedIndex, UIUserInterfaceStyle fallback);
 // 动态收缩开启时持有 gBar：系统的收缩形变只对控制器管理的 UITabBar 生效。关闭时为 nil。
 // 控制器不进抖音的控制器层级，只把 view 挂进抖音底栏，几何改写到 view 上。
 static UITabBarController *gBarHost = nil;
@@ -248,6 +249,9 @@ static BOOL gPlatterGlassSupported = NO;
 static void DKGlassApplyPlatterGlass(UIView *platter, UIUserInterfaceStyle style)
     API_AVAILABLE(ios(26.0)) {
     if (!platter) return;
+    // Regular follows traits; Clear needs the matching tint below. Both must
+    // use the same page appearance as the baked white/black item images.
+    if (platter.overrideUserInterfaceStyle != style) platter.overrideUserInterfaceStyle = style;
     NSNumber *applied = objc_getAssociatedObject(platter, &kDKPlatterAppliedStyleKey);
 
     if (!DKGlassTabBarUsesClear()) {
@@ -305,7 +309,8 @@ NSString *DKGlassPlatterGlassStatus(void) {
     NSNumber *applied = objc_getAssociatedObject(platter, &kDKPlatterAppliedStyleKey);
     if (!applied) {
         return DKGlassTabBarUsesClear() ? @"清透开关开启但尚未装上，下一次布局补"
-                                        : @"清透开关关闭 · 系统默认磨砂";
+            : [NSString stringWithFormat:@"系统 Regular · %@档 · 跟随页面内容取色",
+                gBar.overrideUserInterfaceStyle == UIUserInterfaceStyleDark ? @"深色" : @"浅色"];
     }
     UIUserInterfaceStyle style = (UIUserInterfaceStyle)applied.integerValue;
     UIColor *tint = DKGlassTintForStyle(style);
@@ -320,20 +325,16 @@ NSString *DKGlassPlatterGlassStatus(void) {
 // （beta3 探针逐级实证），它的深色模式是自己换肤画出来的，压根不进 UIKit 的 trait，
 // 所以沿视图树继承到的永远是浅色。
 //
-// UIWindowScene 的 trait 由系统直接下发，而 overrideUserInterfaceStyle 只存在于
-// UIView / UIViewController / UIWindow 上——抖音没有 API 能盖住场景那一层，取它即得真值。
-//
-// 评论面板的玻璃同源，见 DKCommentGlass.xm 的 DKApplyGlassStyle。
-//
-// override 与染色分工明确：override 只管内容着色（标题模板图、拍摄图标靠 trait 取色），
-// 玻璃材质归染色管——Clear 对 override 不敏感，实测给 platter 加 override 深色后中位亮度
-// 157.9，等于没压暗；换成染色黑 30% 才是 99.8。
+// 系统浅色不代表视频页底栏是浅色。材质与内容一起按宿主选中按钮的文字极性取档，
+// scene trait 只用于解析动态色和缺失样本时兜底，不能单独把玻璃切回浅色。
+// Regular 依靠 override，Clear 依靠匹配的染色；不能用白图标配浅色 Regular。
 static UIUserInterfaceStyle gGlassStyle = UIUserInterfaceStyleUnspecified;
 
 static void DKGlassApplyStyle(UIUserInterfaceStyle style) API_AVAILABLE(ios(26.0)) {
     if (style == UIUserInterfaceStyleUnspecified || style == gGlassStyle) return;
     gGlassStyle = style;
 
+    if (gBarHost) gBarHost.overrideUserInterfaceStyle = style;
     if (gBar) gBar.overrideUserInterfaceStyle = style;
     if (gPlusKey) {
         gPlusKey.overrideUserInterfaceStyle = style;
@@ -350,7 +351,12 @@ static void DKGlassObserveStyle(UIView *host) API_AVAILABLE(ios(26.0)) {
     gObservedScene = scene;
     [scene registerForTraitChanges:@[ UITraitUserInterfaceStyle.class ]
                        withHandler:^(UIWindowScene *changed, __unused UITraitCollection *previous) {
-        if (gBar) DKGlassApplyStyle(changed.traitCollection.userInterfaceStyle);
+        AWENormalModeTabBar *bar = gDouyinBar;
+        UITabBarController *controller = bar ? DKGlassControllerForView(bar) : nil;
+        if (gBar && controller) {
+            DKGlassSyncAppearance(DKGlassValue(bar, @"tabBarButtons"), (NSInteger)controller.selectedIndex,
+                                  changed.traitCollection.userInterfaceStyle);
+        }
     }];
 }
 
@@ -370,13 +376,14 @@ static void DKGlassObserveStyle(UIView *host) API_AVAILABLE(ios(26.0)) {
 // 白底页浅灰），不提供任何对比度保证，指望它兜底是错的。
 //
 // 两个色最终由标题图自己携带（见 DKGlassTitleImage）：beta3 实测 tint 那条路走不通。
-// 只管内容色。材质档（override 与 Clear 染色）仍归 DKGlassApplyStyle 按场景 trait 管。
+// 内容色与材质档在 DKGlassSyncAppearance 中共用同一次判定。
 static UIImage *DKGlassTitleImage(NSString *title, UIColor *color);
 
 static UIUserInterfaceStyle gInkStyle = UIUserInterfaceStyleUnspecified;
-// 上一次分类过的宿主文字色，按指针比对做缓存——这是逐帧路径，指针没变就不必再解析一次。
+// 逐帧路径按宿主色指针与解析 trait 缓存；动态色在 trait 变化时必须重新解析。
 static UIColor *gInkHostColor = nil;
 static BOOL gInkHostIsLight = NO;
+static UIUserInterfaceStyle gInkHostResolutionStyle = UIUserInterfaceStyleUnspecified;
 // 判定用到的宿主色描述，只给探针看。
 static NSString *gInkSource = nil;
 // 事件计数，只给探针看。beta3 就是因为只有快照没有事件，才要交叉比对两行才看出样本是过期的。
@@ -454,12 +461,13 @@ static UIColor *DKGlassHostTitleColor(NSArray *buttons, NSInteger selectedIndex)
 static UIUserInterfaceStyle DKGlassInkStyleFor(NSArray *buttons, NSInteger selectedIndex,
                                                UIUserInterfaceStyle fallback) {
     UIColor *host = DKGlassHostTitleColor(buttons, selectedIndex);
-    if (!host) {
+    if (![host isKindOfClass:UIColor.class]) {
         gInkSource = @"宿主文字色取不到，回落场景 trait";
         return gInkStyle != UIUserInterfaceStyleUnspecified ? gInkStyle : fallback;
     }
-    if (host == gInkHostColor) return gInkHostIsLight ? UIUserInterfaceStyleLight
-                                                      : UIUserInterfaceStyleDark;
+    if (host == gInkHostColor && fallback == gInkHostResolutionStyle) {
+        return gInkHostIsLight ? UIUserInterfaceStyleLight : UIUserInterfaceStyleDark;
+    }
 
     // 宿主给的可能是动态色，按当前场景解析后才是真值。
     UIColor *resolved = [host resolvedColorWithTraitCollection:
@@ -472,6 +480,7 @@ static UIUserInterfaceStyle DKGlassInkStyleFor(NSArray *buttons, NSInteger selec
 
     // 宿主用黑系文字 → 这一页底色偏亮 → 我们也用黑系。
     gInkHostColor = host;
+    gInkHostResolutionStyle = fallback;
     gInkHostIsLight = DKGlassColorIsInk(resolved);
     gInkSource = [NSString stringWithFormat:@"宿主文字色 %@", resolved];
     gInkResolveCount++;
@@ -489,6 +498,27 @@ static void DKGlassApplyInk(UIUserInterfaceStyle style) {
     gInkApplyCount++;
     DKGlassApplyItemImages();
     DKGlassSyncPlusInk();
+}
+
+// Cold start, host colour updates and scene changes all take this path. The
+// async mirror must refresh the material too, even when item identities stay
+// unchanged and no further host layout follows a tab switch.
+static void DKGlassSyncAppearance(NSArray *buttons, NSInteger selectedIndex, UIUserInterfaceStyle fallback) {
+    if (fallback == UIUserInterfaceStyleUnspecified) fallback = gDouyinBar.traitCollection.userInterfaceStyle;
+    if (fallback == UIUserInterfaceStyleUnspecified) fallback = UIUserInterfaceStyleLight;
+    UIUserInterfaceStyle style = DKGlassInkStyleFor(buttons, selectedIndex, fallback);
+    DKGlassApplyInk(style);
+    if (gLegacyCapsule) {
+        gGlassStyle = style;
+        gLegacyCapsule.overrideUserInterfaceStyle = style;
+        gPlusKey.overrideUserInterfaceStyle = style;
+        return;
+    }
+    if (@available(iOS 26.0, *)) {
+        DKGlassApplyStyle(style);
+        DKGlassApplyPlatterGlass(gPlatter, style);
+        DKGlassApplyPlatterGlass(gCollapsePlatter, style);
+    }
 }
 
 NSString *DKGlassInkStatus(void) {
@@ -896,8 +926,8 @@ static void DKGlassScheduleMirror(void) {
         // 圆键位置得跟着它走。签名收敛后不再标脏，不会形成布局环。
         // 取色排在同步之前：标题图要按极性渲染，极性得先定下来。
         NSArray *buttons = DKGlassValue(bar, @"tabBarButtons");
-        DKGlassApplyInk(DKGlassInkStyleFor(buttons, (NSInteger)controller.selectedIndex,
-                                           gGlassStyle));
+        DKGlassSyncAppearance(buttons, (NSInteger)controller.selectedIndex,
+                             bar.window.windowScene.traitCollection.userInterfaceStyle);
         BOOL rebuilt = DKGlassSyncItems(controller, buttons);
         if (gLegacyCapsule) DKGlassLegacySyncContent();
         if (rebuilt) [bar setNeedsLayout];
@@ -1323,6 +1353,7 @@ static void DKGlassTeardown(AWENormalModeTabBar *douyinBar, NSArray *buttons) {
     gGlassStyle = UIUserInterfaceStyleUnspecified;
     gInkStyle = UIUserInterfaceStyleUnspecified;
     gInkHostColor = nil;
+    gInkHostResolutionStyle = UIUserInterfaceStyleUnspecified;
     gPlusIconInkStyle = UIUserInterfaceStyleUnspecified;
     // 玻璃底栏是可视化的落位基准，它一撤可视化必须跟着撤，否则会留下一层孤儿视图。
     DKAudioVisualizerLayout(douyinBar);
@@ -1433,8 +1464,7 @@ static void DKGlassLegacyUpdate(AWENormalModeTabBar *bar) {
     }
     UIUserInterfaceStyle style = bar.window.windowScene.traitCollection.userInterfaceStyle;
     if (style == UIUserInterfaceStyleUnspecified) style = bar.traitCollection.userInterfaceStyle;
-    gGlassStyle = style;
-    DKGlassApplyInk(DKGlassInkStyleFor(buttons, (NSInteger)controller.selectedIndex, style));
+    DKGlassSyncAppearance(buttons, (NSInteger)controller.selectedIndex, style);
     DKGlassSyncItems(controller, buttons);
     if (!gBar.items.count) { DKGlassTeardown(bar, buttons); return; }
     if (gLegacyCapsule.superview != bar) [bar addSubview:gLegacyCapsule];
@@ -1456,8 +1486,6 @@ static void DKGlassLegacyUpdate(AWENormalModeTabBar *bar) {
     gLegacyCapsule.frame = CGRectMake(left, MAX(0, bottom - capsuleHeight), width, capsuleHeight);
     gPlusKey.hidden = !hasPlus;
     gPlusKey.frame = CGRectMake(left + width + gap, MAX(0, bottom - diameter), diameter, diameter);
-    gLegacyCapsule.overrideUserInterfaceStyle = style;
-    gPlusKey.overrideUserInterfaceStyle = style;
     gLegacyCapsule.clearMaterial = DKGlassTabBarUsesClear();
     ((DKLegacyGlassView *)gPlusKey).clearMaterial = DKGlassTabBarUsesClear();
     CGFloat inset = DKGlassPlusIconInset();
@@ -1534,10 +1562,9 @@ static void DKGlassUpdate(AWENormalModeTabBar *douyinBar) API_AVAILABLE(ios(26.0
     }
 
     DKGlassObserveStyle(douyinBar);
-    // 监听之外再逐帧比对一次：冷启动首帧与刚挂上时都没有 trait 变化事件可等。
-    DKGlassApplyStyle(douyinBar.window.windowScene.traitCollection.userInterfaceStyle);
-    // 取色排在最前：标题图按极性渲染，拍摄图标着色也要用这一步定下的极性。
-    DKGlassApplyInk(DKGlassInkStyleFor(buttons, (NSInteger)controller.selectedIndex, gGlassStyle));
+    // 玻璃和图标共用页面极性；系统浅色的视频页仍需深色玻璃衬白图标。
+    DKGlassSyncAppearance(buttons, (NSInteger)controller.selectedIndex,
+                         douyinBar.window.windowScene.traitCollection.userInterfaceStyle);
     DKGlassSyncItems(controller, buttons);
     DKGlassLayoutGlass(douyinBar, DKGlassReferenceCount(buttons));
     DKGlassSetDouyinContentVisible(douyinBar, buttons, NO);

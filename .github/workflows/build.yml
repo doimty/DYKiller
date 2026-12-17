@@ -69,7 +69,7 @@ jobs:
       - name: Setup DYKiller Theos toolchain
         run: bash .github/scripts/setup-theos.sh
 
-      - name: Check legacy glass and identity runtime contracts
+      - name: Check native tab-bar contrast, legacy glass and identity
         run: bash .github/scripts/check-compatibility.sh
 
       - name: Build DYKiller release assets
