@@ -283,7 +283,12 @@ static BOOL DKTintIsDark(UIColor *tint) {
         CGFloat white = 1, alpha = 0;
         [gLegacyCapsule.contentView.backgroundColor getWhite:&white alpha:&alpha];
         self.checks[[name stringByAppendingString:@"_dark_tint"]] = @(white < 0.01 && alpha >= 0.34 && gLegacyCapsule.overrideUserInterfaceStyle == UIUserInterfaceStyleDark);
-        self.checks[[name stringByAppendingString:@"_rim_and_blur"]] = @(gLegacyCapsule.layer.borderWidth > 0 && [gLegacyCapsule.effect isKindOfClass:UIBlurEffect.class]);
+        BOOL gradientRim = gLegacyCapsule.layer.borderWidth > 0;
+        for (CALayer *sub in gLegacyCapsule.layer.sublayers) {
+            if ([sub isKindOfClass:CAGradientLayer.class] && [sub.mask isKindOfClass:CAShapeLayer.class] && !sub.hidden
+                && ((CAGradientLayer *)sub).colors.count == 6 && ((CAShapeLayer *)sub.mask).path != NULL) gradientRim = YES;
+        }
+        self.checks[[name stringByAppendingString:@"_rim_and_blur"]] = @(gradientRim && [gLegacyCapsule.effect isKindOfClass:UIBlurEffect.class]);
         [self capture:name];
         [self recordLegacyContrast:name];
         if (!clear) [self legacyVideoWithClear:YES brightFrame:brightFrame];

@@ -1339,7 +1339,7 @@ BOOL DKShareSendButtonDidLayout(UIView *button) {
 BOOL DKShareCommentSelectionChanged(id section, UIView *overlay) {
     if (!NSThread.isMainThread) return NO;
     UIViewController *controller = [section respondsToSelector:@selector(viewController)]
-        ? [section viewController] : nil;
+        ? [section valueForKey:@"viewController"] : nil;
     if (!overlay) {
         UIView *unusedPlate = nil;
         UIView *unusedToolbar = nil;

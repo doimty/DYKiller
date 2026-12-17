@@ -108,7 +108,7 @@ static void DKLegacyGlassLayoutMask(CAShapeLayer *mask, CGRect bounds) {
         : (_clearMaterial ? UIBlurEffectStyleSystemUltraThinMaterialLight : UIBlurEffectStyleSystemMaterialLight);
     self.effect = reduced ? nil : [UIBlurEffect effectWithStyle:blur];
 
-    CGFloat tintAlpha = dark ? (_clearMaterial ? 0.45 : 0.42) : (_clearMaterial ? 0.06 : 0.14);
+    CGFloat tintAlpha = dark ? (_clearMaterial ? 0.66 : 0.42) : (_clearMaterial ? 0.06 : 0.14);
     self.contentView.backgroundColor = reduced
         ? [UIColor colorWithWhite:dark ? 0.12 : 0.94 alpha:1.0]
         : [UIColor colorWithWhite:dark ? 0.0 : 1.0 alpha:tintAlpha];
