@@ -32,6 +32,12 @@
 @interface DKFixturePayServiceImpl : NSObject @end
 @implementation DKFixturePayServiceImpl @end
 
+// Exercise the production accessibility branch without changing simulator-wide settings.
+@interface DKReducedGlassFixture : DKLegacyGlassView @end
+@implementation DKReducedGlassFixture
+- (BOOL)dk_reduceTransparencyEnabled { return YES; }
+@end
+
 @interface DKCompatibilityDelegate : UIResponder <UIApplicationDelegate>
 @property (nonatomic, strong) UIWindow *window;
 @end
@@ -61,6 +67,23 @@
         glass.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
         [glass layoutIfNeeded];
         checks[@"dark_clear_still_blurs"] = @([glass.effect isKindOfClass:UIBlurEffect.class]);
+        DKReducedGlassFixture *reduced = [[DKReducedGlassFixture alloc] initWithFrame:CGRectMake(20, 380, 260, 62)];
+        reduced.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+        [controller.view addSubview:reduced];
+        [reduced layoutIfNeeded];
+        CGFloat white = 1, alpha = 0;
+        [reduced.contentView.backgroundColor getWhite:&white alpha:&alpha];
+        checks[@"reduced_dark_is_opaque_and_dark"] = @(reduced.effect == nil && fabs(white - 0.12) < 0.01 && alpha == 1);
+        checks[@"reduced_keeps_highlight_rim"] = @(reduced.layer.borderWidth > 0 && reduced.layer.borderColor != NULL);
+        reduced.clearMaterial = YES;
+        [reduced layoutIfNeeded];
+        [reduced.contentView.backgroundColor getWhite:&white alpha:&alpha];
+        checks[@"reduced_clear_keeps_dark_contrast"] = @(reduced.effect == nil && fabs(white - 0.12) < 0.01 && alpha == 1);
+        reduced.overrideUserInterfaceStyle = UIUserInterfaceStyleLight;
+        [reduced setNeedsLayout];
+        [reduced layoutIfNeeded];
+        [reduced.contentView.backgroundColor getWhite:&white alpha:&alpha];
+        checks[@"reduced_light_is_opaque_and_light"] = @(reduced.effect == nil && fabs(white - 0.94) < 0.01 && alpha == 1);
         checks[@"legacy_tabbar_unlocked"] = @(DKGlassKeyAvailable(DKKeyGlassTabBar));
         checks[@"native_chat_stays_locked"] = @(!DKGlassKeyAvailable(DKKeyChatInputGlass));
         checks[@"native_collapse_stays_locked"] = @(!DKGlassKeyAvailable(DKKeyGlassTabBarCollapse));

@@ -302,7 +302,9 @@ static void DKGlassApplyPlatterGlass(UIView *platter, UIUserInterfaceStyle style
 }
 
 NSString *DKGlassPlatterGlassStatus(void) {
-    if (gLegacyCapsule) return @"iOS 15+ 模拟：UIBlurEffect + 高光描边 + 圆角胶囊；无系统触摸折射";
+    if (gLegacyCapsule) return [NSString stringWithFormat:@"iOS 15+ 模拟：%@色毛玻璃 + %@ tint + 高光描边 + 圆角胶囊；减少透明度时用实色",
+        gLegacyCapsule.overrideUserInterfaceStyle == UIUserInterfaceStyleDark ? @"深" : @"浅",
+        gLegacyCapsule.overrideUserInterfaceStyle == UIUserInterfaceStyleDark ? @"黑色" : @"浅色"];
     UIView *platter = gPlatter;
     if (!platter) return @"未尝试（platter 尚未建立）";
     if (gPlatterGlassProbed && !gPlatterGlassSupported) return @"属性不存在，已放弃——保持系统默认磨砂";

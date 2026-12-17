@@ -105,6 +105,7 @@ if [[ ! -f "$native_container/Documents/native-tabbar.json" ]]; then
 fi
 cp "$native_container/Documents/native-tabbar.json" compatibility-evidence/
 cp "$native_container"/Documents/native-*.png compatibility-evidence/
+cp "$native_container"/Documents/legacy-*.png compatibility-evidence/
 python3 - <<'PY'
 import json
 data = json.load(open('compatibility-evidence/native-tabbar.json'))

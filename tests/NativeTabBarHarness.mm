@@ -267,13 +267,78 @@ static BOOL DKTintIsDark(UIColor *tint) {
     DKGlassLegacyUpdate(self.bar);
     [self afterLayout:^{
         self.checks[@"forced_legacy_video_style"] = @(gLegacyCapsule.overrideUserInterfaceStyle == UIUserInterfaceStyleDark && gInkStyle == UIUserInterfaceStyleDark && [gPlusKey.effect isKindOfClass:UIBlurEffect.class]);
-        [self setHostColour:UIColor.blackColor];
-        DKGlassScheduleMirror();
-        [self afterLayout:^{
-            self.checks[@"forced_legacy_async_bright_style"] = @(gLegacyCapsule.overrideUserInterfaceStyle == UIUserInterfaceStyleLight && gInkStyle == UIUserInterfaceStyleLight && [gPlusKey.effect isKindOfClass:UIBlurEffect.class]);
-            [self finish];
-        }];
+        [self legacyVideoWithClear:NO brightFrame:YES];
     }];
+}
+- (void)legacyVideoWithClear:(BOOL)clear brightFrame:(BOOL)brightFrame {
+    // Test the video page over an all-white frame as well as an all-black frame.
+    // Hide fixture stripes so a background sample has one unambiguous source.
+    for (UIView *view in self.controller.view.subviews) if (view != self.bar) view.hidden = YES;
+    self.controller.view.backgroundColor = brightFrame ? UIColor.whiteColor : UIColor.blackColor;
+    [NSUserDefaults.standardUserDefaults setBool:clear forKey:DKKeyGlassTabBarClear];
+    [self setHostColour:UIColor.whiteColor];
+    DKGlassLegacyUpdate(self.bar);
+    [self afterLayout:^{
+        NSString *name = [NSString stringWithFormat:@"legacy-%@-video-%@-frame", clear ? @"clear" : @"regular", brightFrame ? @"white" : @"black"];
+        CGFloat white = 1, alpha = 0;
+        [gLegacyCapsule.contentView.backgroundColor getWhite:&white alpha:&alpha];
+        self.checks[[name stringByAppendingString:@"_dark_tint"]] = @(white < 0.01 && alpha >= 0.34 && gLegacyCapsule.overrideUserInterfaceStyle == UIUserInterfaceStyleDark);
+        self.checks[[name stringByAppendingString:@"_rim_and_blur"]] = @(gLegacyCapsule.layer.borderWidth > 0 && [gLegacyCapsule.effect isKindOfClass:UIBlurEffect.class]);
+        [self capture:name];
+        [self recordLegacyContrast:name];
+        if (!clear) [self legacyVideoWithClear:YES brightFrame:brightFrame];
+        else if (brightFrame) [self legacyVideoWithClear:NO brightFrame:NO];
+        else {
+            self.controller.view.backgroundColor = UIColor.whiteColor;
+            [self setHostColour:UIColor.blackColor];
+            DKGlassScheduleMirror();
+            [self afterLayout:^{
+                self.checks[@"forced_legacy_async_bright_style"] = @(gLegacyCapsule.overrideUserInterfaceStyle == UIUserInterfaceStyleLight && gInkStyle == UIUserInterfaceStyleLight && [gPlusKey.effect isKindOfClass:UIBlurEffect.class]);
+                [self capture:@"legacy-clear-bright-page"];
+                [self recordLegacyContrast:@"legacy-clear-bright-page"];
+                [self finish];
+            }];
+        }
+    }];
+}
+- (void)recordLegacyContrast:(NSString *)name {
+    UIImage *image = [UIImage imageWithContentsOfFile:[DKDocuments() stringByAppendingPathComponent:[name stringByAppendingString:@".png"]]];
+    size_t width = CGImageGetWidth(image.CGImage), height = CGImageGetHeight(image.CGImage);
+    NSMutableData *pixels = [NSMutableData dataWithLength:width * height * 4];
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(pixels.mutableBytes, width, height, 8, width * 4,
+                                                space, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    CGContextDrawImage(context, CGRectMake(0, 0, width, height), image.CGImage);
+    CGContextRelease(context);
+    CGColorSpaceRelease(space);
+    const uint8_t *bytes = (const uint8_t *)pixels.bytes;
+    auto linear = [](double value) { return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4); };
+    double minimum = 100;
+    NSMutableArray *samples = [NSMutableArray array];
+    for (NSUInteger i = 0; i < gLegacyButtons.count; i++) {
+        UIButton *button = gLegacyButtons[i];
+        // Beside the artwork, inside the capsule/selection, away from the rim.
+        CGPoint point = [button convertPoint:CGPointMake(CGRectGetWidth(button.bounds) - 8, CGRectGetMidY(button.bounds)) toView:self.window];
+        size_t x = MIN(width - 1, (size_t)MAX(0, point.x * image.scale));
+        size_t y = MIN(height - 1, (size_t)MAX(0, point.y * image.scale));
+        const uint8_t *pixel = bytes + (y * width + x) * 4;
+        double r = pixel[0] / 255.0, g = pixel[1] / 255.0, b = pixel[2] / 255.0;
+        BOOL selected = gBar.items[i] == gBar.selectedItem;
+        double inkAlpha = selected ? 1 : kDKInkSecondaryAlpha;
+        double ink = gInkStyle == UIUserInterfaceStyleDark ? 1 : 0;
+        double background = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+        double text = 0.2126 * linear(ink * inkAlpha + r * (1 - inkAlpha))
+            + 0.7152 * linear(ink * inkAlpha + g * (1 - inkAlpha))
+            + 0.0722 * linear(ink * inkAlpha + b * (1 - inkAlpha));
+        double ratio = (MAX(background, text) + 0.05) / (MIN(background, text) + 0.05);
+        minimum = MIN(minimum, ratio);
+        [samples addObject:@{@"tab": gBar.items[i].accessibilityLabel, @"background_rgb": @[@(pixel[0]), @(pixel[1]), @(pixel[2])], @"contrast": @(ratio)}];
+    }
+    NSMutableDictionary *state = [self.states[name] mutableCopy];
+    state[@"background_samples"] = samples;
+    state[@"minimum_contrast"] = @(minimum);
+    self.states[name] = state;
+    self.checks[[name stringByAppendingString:@"_contrast_4_5"]] = @(gLegacyButtons.count == 4 && minimum >= 4.5);
 }
 - (void)finish {
     BOOL passed = YES;
