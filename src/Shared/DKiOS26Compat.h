@@ -32,6 +32,9 @@ API_AVAILABLE(ios(26.0))
 + (instancetype)configurationWithUniformRadius:(UICornerRadius *)radius;
 + (instancetype)configurationWithUniformTopRadius:(UICornerRadius *)topRadius
                                uniformBottomRadius:(UICornerRadius *)bottomRadius;
++ (instancetype)configurationWithUniformTopRadius:(UICornerRadius *)topRadius
+                                  bottomLeftRadius:(UICornerRadius *)bottomLeftRadius
+                                 bottomRightRadius:(UICornerRadius *)bottomRightRadius;
 + (instancetype)capsuleConfiguration;
 @end
 
