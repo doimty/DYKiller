@@ -61,6 +61,19 @@ typedef NS_ENUM(NSInteger, UITabBarMinimizeBehavior) {
 #endif
 
 #if !defined(__IPHONE_17_0)
+API_AVAILABLE(ios(17.0))
+@interface NSSymbolContentTransition : NSObject
+@end
+API_AVAILABLE(ios(17.0))
+@interface NSSymbolReplaceContentTransition : NSSymbolContentTransition
++ (instancetype)replaceDownUpTransition;
+@end
+@interface UIImageView (DKiOS17CompatSymbol)
+- (void)setSymbolImage:(UIImage *)symbolImage withContentTransition:(NSSymbolContentTransition *)transition API_AVAILABLE(ios(17.0));
+@end
+#endif
+
+#if !defined(__IPHONE_17_0)
 @interface UIWindowScene (DKiOS17Compat)
 - (id)registerForTraitChanges:(NSArray *)traits
                   withHandler:(void (^)(id traitEnvironment, UITraitCollection *previousCollection))handler API_AVAILABLE(ios(17.0));
