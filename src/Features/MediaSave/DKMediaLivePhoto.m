@@ -2,6 +2,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import <ImageIO/ImageIO.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <CoreMedia/CMMetadata.h>
 
 static NSString *const DKStillImageTimeKey = @"com.apple.quicktime.still-image-time";
 

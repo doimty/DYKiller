@@ -15,11 +15,11 @@ workflows:
           ls "$CM_BUILD_DIR/theos/sdks"
       - name: Build roothide with iPhoneOS16.5.sdk
         script: |
+          set -eo pipefail
           export THEOS="$CM_BUILD_DIR/theos"
           export PATH="$(brew --prefix make)/libexec/gnubin:$PATH"
           rm -rf packages && mkdir -p packages
           make -k package-roothide FINALPACKAGE=1 TARGET=iphone:clang:16.5:14.0 _THEOS_MAKEFLAGS=--keep-going 2>&1 | tee build.log
-          test "${PIPESTATUS[0]}" -eq 0
           ls -la packages
     artifacts:
       - packages/*.deb
